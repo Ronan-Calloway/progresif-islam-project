@@ -23,12 +23,13 @@
 const fs = require("fs");
 const path = require("path");
 
-const DATA_FILE = path.join(__dirname, "data.json");
+const DATA_FILE = path.resolve(__dirname, "../../data.json");
 
 function defaultData() {
   return {
     groups: {},
     sessions: {},
+    verificationStatuses: {},
     activeSessionByNumber: {},
     queueByNumber: {},
     seenRequests: {},
@@ -41,6 +42,7 @@ function defaultData() {
     groupModeration: {},
     groupScores: {},
     groupMemberCommandCooldowns: {},
+    groupDailyCommandUsage: {},
     groupPolls: {},
     groupPollCooldowns: {},
     monitoringPaused: false,
@@ -110,6 +112,21 @@ module.exports = {
   getAllSessions() {
     return Object.values(data.sessions);
   },
+  setVerificationStatus(number, groupJid, status, sessionId, groupName) {
+    if (!data.verificationStatuses[number]) data.verificationStatuses[number] = {};
+    data.verificationStatuses[number][groupJid] = {
+      groupJid,
+      groupName,
+      status,
+      sessionId,
+      updatedAt: Date.now(),
+    };
+    saveData();
+  },
+  getVerificationStatuses(number) {
+    return Object.values(data.verificationStatuses[number] || {})
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  },
   listQueuedNumbers() {
     return Object.keys(data.queueByNumber);
   },
@@ -162,6 +179,16 @@ module.exports = {
   markGroupMemberCommandUsed(groupJid, number, command, timestamp) {
     data.groupMemberCommandCooldowns[`${groupJid}:${number}:${command}`] = timestamp;
     saveData();
+  },
+  getDailyCommandCount(chatJid, command, dateKey) {
+    return data.groupDailyCommandUsage?.[`${chatJid}:${command}:${dateKey}`] || 0;
+  },
+  incrementDailyCommandCount(chatJid, command, dateKey) {
+    if (!data.groupDailyCommandUsage) data.groupDailyCommandUsage = {};
+    const key = `${chatJid}:${command}:${dateKey}`;
+    data.groupDailyCommandUsage[key] = (data.groupDailyCommandUsage[key] || 0) + 1;
+    saveData();
+    return data.groupDailyCommandUsage[key];
   },
   getGroupPoll(groupJid) {
     return data.groupPolls[groupJid] || null;
@@ -302,3 +329,4 @@ module.exports = {
     saveData();
   },
 };
+

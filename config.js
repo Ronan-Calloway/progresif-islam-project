@@ -14,6 +14,8 @@
  * Cukup isi OWNER_NUMBER (sudah diisi). Sisanya opsional untuk diedit.
  */
 
+require("dotenv").config();
+
 module.exports = {
   // Nomor pemilik bot (satu-satunya yang boleh pakai .menu, .addgroup, dst).
   // Format internasional tanpa "+" / spasi / strip.
@@ -48,17 +50,72 @@ module.exports = {
   JOURNAL_SEARCH_OUTPUT_CHUNK_CHARS: 3000,
   CROSSREF_CONTACT_EMAIL: process.env.CROSSREF_CONTACT_EMAIL || "",
 
+  // Downloader MP3 publik melalui command .mp3 <URL YouTube>.
+  MP3_DOWNLOADER_ENABLED: true,
+  MP3_COOLDOWN_MS: 60 * 1000,
+  MP3_MAX_DURATION_SECONDS: 15 * 60,
+  MP3_MAX_FILE_SIZE_BYTES: 16 * 1024 * 1024,
+  MP3_DOWNLOAD_TIMEOUT_MS: 120 * 1000,
+  MP3_OUTPUT_DIR: process.env.MP3_OUTPUT_DIR || "./tmp/mp3",
+
+  MENU_IMAGE_PATH: process.env.MENU_IMAGE_PATH || "/home/ronancalloway/Downloads/furreh/afurrypfp1.png",
+
+  TRANSLATE_API_URL: process.env.TRANSLATE_API_URL || "https://api.mymemory.translated.net/get",
+  TRANSLATE_MAX_CHARS: 1000,
+  TRANSLATE_TIMEOUT_MS: 10 * 1000,
+  TRANSLATE_COOLDOWN_MS: 30 * 1000,
+
   OLLAMA_BASE_URL: process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434",
-  OLLAMA_MODEL: "qwen2.5:3b",
+  OLLAMA_MODEL: process.env.OLLAMA_MODEL || "deepscaler",
+  OLLAMA_MODERATION_MODEL: process.env.OLLAMA_MODERATION_MODEL || "llama-guard3:1b",
   OLLAMA_MODERATION_ENABLED: true,
   OLLAMA_MODERATION_CONFIDENCE_THRESHOLD: 0.8,
   OLLAMA_TIMEOUT_MS: 7000,
   OLLAMA_RULE_OVERRIDE_SCORE: 5,
   OLLAMA_CHAT_ENABLED: true,
-  OLLAMA_CHAT_TIMEOUT_MS: 15 * 1000,
+  OLLAMA_MATHAI_TIMEOUT_MS: 5 * 60 * 1000,
+  OLLAMA_MATHAI_MAX_PROMPT_CHARS: 12000,
+  OLLAMA_MATHAI_MAX_RESPONSE_CHARS: 16000,
+  OLLAMA_MATHAI_MAX_OUTPUT_TOKENS: 4096,
+  OLLAMA_MATHAI_COOLDOWN_MS: 10 * 1000,
   OLLAMA_CHAT_COOLDOWN_MS: 10 * 1000,
   OLLAMA_CHAT_MAX_PROMPT_CHARS: 1200,
   OLLAMA_CHAT_MAX_RESPONSE_CHARS: 1800,
+
+  AI_PROVIDER_TIMEOUT_MS: Number(process.env.AI_PROVIDER_TIMEOUT_MS) || 20 * 1000,
+  AI_PROVIDER_MAX_OUTPUT_TOKENS: Number(process.env.AI_PROVIDER_MAX_OUTPUT_TOKENS) || 384,
+  AI_PROVIDER_CHAT_ENABLED: process.env.AI_PROVIDER_CHAT_ENABLED !== "false",
+  GROQ_API_KEY: process.env.GROQ_API_KEY || "",
+  GROQ_MODEL: process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
+  GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+  OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY || "",
+  OPENROUTER_MODEL: process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini",
+  OPENROUTER_SOSHUM_MODEL: process.env.OPENROUTER_SOSHUM_MODEL || "nvidia/nemotron-3-ultra-550b-a55b:free",
+  OPENROUTER_SOSHUM_TIMEOUT_MS: Number(process.env.OPENROUTER_SOSHUM_TIMEOUT_MS) || 600_000,
+  OPENROUTER_SOSHUM_MAX_OUTPUT_TOKENS: Number(process.env.OPENROUTER_SOSHUM_MAX_OUTPUT_TOKENS) || 8192,
+  OPENROUTER_SOSHUM_MAX_RESPONSE_CHARS: Number(process.env.OPENROUTER_SOSHUM_MAX_RESPONSE_CHARS) || 60000,
+  CEREBRAS_API_KEY: process.env.CEREBRAS_API_KEY || "",
+  CEREBRAS_MODEL: process.env.CEREBRAS_MODEL || "llama-3.3-70b",
+  CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID || "",
+  CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN || "",
+  CLOUDFLARE_IMAGE_MODEL: process.env.CLOUDFLARE_IMAGE_MODEL || "@cf/black-forest-labs/flux-1-schnell",
+  CLOUDFLARE_IMAGE_TIMEOUT_MS: Number(process.env.CLOUDFLARE_IMAGE_TIMEOUT_MS) || 120_000,
+  CLOUDFLARE_IMAGE_COOLDOWN_MS: Number(process.env.CLOUDFLARE_IMAGE_COOLDOWN_MS) || 60_000,
+  IMAGE_SKIN_PROXY_BASE_URL: process.env.IMAGE_SKIN_PROXY_BASE_URL || "https://api.kelontongai.id/v1",
+  IMAGE_SKIN_PROXY_API_KEY: process.env.IMAGE_SKIN_PROXY_API_KEY || "",
+  IMAGE_SKIN_MODEL: process.env.IMAGE_SKIN_MODEL || "gpt-6-astra",
+  // TODO: Sesuaikan batas timeout & cooldown command .imagetoskin jika diperlukan.
+  IMAGE_SKIN_TIMEOUT_MS: 180_000,
+  IMAGE_SKIN_COOLDOWN_MS: 60_000,
+  IMAGE_SKIN_DAILY_LIMIT_PER_GROUP: Number(process.env.IMAGE_SKIN_DAILY_LIMIT_PER_GROUP) || 5,
+  MATH_AI_PROXY_BASE_URL:
+    process.env.MATH_AI_PROXY_BASE_URL || process.env.IMAGE_SKIN_PROXY_BASE_URL || "https://api.kelontongai.id/v1",
+  MATH_AI_PROXY_API_KEY:
+    process.env.MATH_AI_PROXY_API_KEY || process.env.IMAGE_SKIN_PROXY_API_KEY || "",
+  MATH_AI_MODEL: process.env.MATH_AI_MODEL || "deepseek-v4.1-flash",
+  MATH_AI_TIMEOUT_MS: Number(process.env.MATH_AI_TIMEOUT_MS) || 180_000,
+  MATH_AI_DAILY_LIMIT_PER_GROUP: Number(process.env.MATH_AI_DAILY_LIMIT_PER_GROUP) || 5,
 
   AUTO_MODERATION_ENABLED: true,
   MAX_WARNINGS_BEFORE_KICK: 3,
