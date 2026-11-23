@@ -14,11 +14,12 @@ const {
   canonicalJid,
   ensureParticipantActionSucceeded,
   extractSenderJids,
-  findGroupParticipant,
   isConfiguredOwnerJid,
   isParticipantAdmin,
   numberFromJid,
   parseModerationTarget,
+  resolveGroupParticipant,
+  resolveJidAliases,
 } = require("../../core/whatsapp.js");
 const { issueWarning } = require("./auto-moderation.js");
 
@@ -52,13 +53,14 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
     return true;
   }
 
-  const senderJids = extractSenderJids(senderJid, message);
-  if (senderJids.length === 0) {
+  const rawSenderJids = extractSenderJids(senderJid, message);
+  if (rawSenderJids.length === 0) {
     console.warn(`[MOD] Command .${action} diabaikan: identitas pengirim kosong atau tidak valid.`);
     return true;
   }
 
-  const verifiedOwner = senderIsOwner === true && isConfiguredOwnerJid(...senderJids);
+  const resolvedSenderJids = await resolveJidAliases(sock, rawSenderJids);
+  const verifiedOwner = isConfiguredOwnerJid(...resolvedSenderJids);
   let metadata = null;
   try {
     metadata = await sock.groupMetadata(group.jid);
@@ -72,12 +74,15 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
     }
   }
 
-  const senderParticipant = metadata ? findGroupParticipant(metadata, senderJids) : null;
+  const { participant: senderParticipant } = metadata
+    ? await resolveGroupParticipant(sock, metadata, resolvedSenderJids)
+    : { participant: null };
   const verifiedGroupAdmin = isParticipantAdmin(senderParticipant);
   if (!verifiedOwner && !verifiedGroupAdmin) {
     console.warn(
-      `[MOD] Command .${action} DITOLAK di "${group.name}": sender=${senderJids.join(",")} ` +
-        `admin=${senderParticipant?.admin || "none"} (bukan owner/admin grup).`
+      `[MOD] Command .${action} DITOLAK di "${group.name}": sender=${resolvedSenderJids.join(",")} ` +
+        `matched=${senderParticipant?.id || "none"} admin=${senderParticipant?.admin || "none"} ` +
+        `participants=${metadata?.participants?.length || 0} (bukan owner/admin grup).`
     );
     await sock.sendMessage(group.jid, {
       text: "⛔ Akses ditolak: command moderasi hanya dapat digunakan oleh admin grup atau owner bot.",
@@ -86,7 +91,7 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
   }
 
   console.log(
-    `[MOD] Command .${action} diizinkan di "${group.name}": sender=${senderJids.join(",")} ` +
+    `[MOD] Command .${action} diizinkan di "${group.name}": sender=${resolvedSenderJids.join(",")} ` +
       `owner=${verifiedOwner} admin=${verifiedGroupAdmin} (${senderParticipant?.admin || "none"}).`
   );
 
@@ -98,14 +103,16 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
     return true;
   }
 
-  const targetParticipant = metadata ? findGroupParticipant(metadata, [requestedTargetJid]) : null;
+  const { participant: targetParticipant, resolvedJids: resolvedTargetJids } = metadata
+    ? await resolveGroupParticipant(sock, metadata, [requestedTargetJid])
+    : { participant: null, resolvedJids: [requestedTargetJid] };
   const targetJid =
     targetParticipant?.phoneNumber ||
     targetParticipant?.id ||
     targetParticipant?.lid ||
     requestedTargetJid;
   const targetJids = [
-    requestedTargetJid,
+    ...resolvedTargetJids,
     targetParticipant?.id,
     targetParticipant?.phoneNumber,
     targetParticipant?.lid,

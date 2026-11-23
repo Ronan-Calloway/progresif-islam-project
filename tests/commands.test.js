@@ -411,6 +411,138 @@ test("group moderation security guards reject forged owner, fromMe, metadata fai
   assert.match(messages.at(-1).text, /dikeluarkan: rusuh/);
 });
 
+test("group moderation resolves real admins across Baileys LID/PN mappings while rejecting non-admins", async (t) => {
+  const originalDryRun = cfg.DRY_RUN;
+  t.after(() => {
+    cfg.DRY_RUN = originalDryRun;
+  });
+  cfg.DRY_RUN = false;
+
+  const warnings = {};
+  patchStore(t, {
+    getGroup: () => ({ jid: "group@g.us", name: "Grup LID-PN" }),
+    getWarningCount: (_jid, num) => warnings[num] || 0,
+    addWarning: (_jid, num) => {
+      warnings[num] = (warnings[num] || 0) + 1;
+      return warnings[num];
+    },
+  });
+
+  // 1. Admin mengirim dari PN (tanpa participantAlt), metadata hanya menyimpan LID (tanpa phoneNumber)
+  const messages1 = [];
+  const actions1 = [];
+  const sockPnToLid = {
+    user: { id: "628999@s.whatsapp.net" },
+    signalRepository: {
+      lidMapping: {
+        getLIDForPN: async (pn) => (pn === "628111@s.whatsapp.net" ? "111222333@lid" : null),
+        getPNForLID: async () => null,
+      },
+    },
+    groupMetadata: async () => ({
+      participants: [
+        { id: "111222333@lid", admin: "admin" },
+        { id: "444555666@lid", admin: null },
+        { id: "777888999@lid", admin: null },
+      ],
+    }),
+    sendMessage: async (jid, content) => messages1.push({ jid, ...content }),
+    groupParticipantsUpdate: async (groupJid, targets, action) => {
+      actions1.push({ groupJid, targets, action });
+      return targets.map((jid) => ({ jid, status: "200" }));
+    },
+  };
+
+  await handleGroupMessage(
+    sockPnToLid,
+    "group@g.us",
+    "628111@s.whatsapp.net",
+    ".kick @777888999",
+    { key: { participant: "628111@s.whatsapp.net" } },
+    false
+  );
+  assert.equal(actions1.length, 1);
+  assert.match(messages1.at(-1).text, /dikeluarkan/);
+
+  await handleGroupMessage(
+    sockPnToLid,
+    "group@g.us",
+    "628444@s.whatsapp.net",
+    ".kick @777888999",
+    { key: { participant: "628444@s.whatsapp.net" } },
+    false
+  );
+  assert.match(messages1.at(-1).text, /Akses ditolak/);
+  assert.equal(actions1.length, 1);
+
+  // 2. Admin mengirim dari LID (tanpa participantAlt), metadata hanya menyimpan PN,
+  //    plus entri ganda dan suffix @hosted/@hosted.lid
+  const messages2 = [];
+  const actions2 = [];
+  const sockLidToPn = {
+    user: { id: "628999@s.whatsapp.net" },
+    signalRepository: {
+      lidMapping: {
+        getLIDForPN: async () => null,
+        getPNForLID: async (lid) => (lid === "111222333@lid" ? "628111:0@s.whatsapp.net" : null),
+        getLIDsForPNs: async (pns) =>
+          pns.includes("628555@s.whatsapp.net")
+            ? [{ pn: "628555@s.whatsapp.net", lid: "555666777@lid" }]
+            : null,
+      },
+    },
+    groupMetadata: async () => ({
+      participants: [
+        { id: "628111@s.whatsapp.net", admin: "superadmin" },
+        { id: "628111@s.whatsapp.net", admin: null }, // duplikat
+        { id: "628555@s.whatsapp.net", admin: "admin" },
+        { id: "628444@s.whatsapp.net", admin: null },
+        { id: "628300@s.whatsapp.net", admin: null },
+      ],
+    }),
+    sendMessage: async (jid, content) => messages2.push({ jid, ...content }),
+    groupParticipantsUpdate: async (groupJid, targets, action) => {
+      actions2.push({ groupJid, targets, action });
+      return targets.map((jid) => ({ jid, status: "200" }));
+    },
+  };
+
+  await handleGroupMessage(
+    sockLidToPn,
+    "group@g.us",
+    "111222333:2@hosted.lid",
+    ".warn @628300 tes",
+    { key: { participant: "111222333:2@hosted.lid" } },
+    false
+  );
+  assert.equal(warnings["628300"], 1);
+  assert.match(messages2.at(-1).text, /peringatan 1\/3 \(tes\)/);
+
+  // Admin ke-2 hanya bisa dicocokkan lewat batch getLIDsForPNs
+  await handleGroupMessage(
+    sockLidToPn,
+    "group@g.us",
+    "555666777@lid",
+    ".kick @628300 rusuh",
+    { key: { participant: "555666777@lid" } },
+    false
+  );
+  assert.equal(actions2.length, 1);
+  assert.match(messages2.at(-1).text, /dikeluarkan: rusuh/);
+
+  // Anggota biasa tetap ditolak
+  await handleGroupMessage(
+    sockLidToPn,
+    "group@g.us",
+    "999000111@lid",
+    ".ban @628300",
+    { key: { participant: "999000111@lid" } },
+    false
+  );
+  assert.match(messages2.at(-1).text, /Akses ditolak/);
+  assert.equal(actions2.length, 1);
+});
+
 test(".serverinfo reports generic OS, CPU, RAM, storage, and runtime without leaking host/user identity", async (t) => {
   patchStore(t, {
     getGroup: () => ({ jid: "group@g.us", name: "Grup uji" }),

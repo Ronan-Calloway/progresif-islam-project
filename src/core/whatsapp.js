@@ -37,7 +37,11 @@ function canonicalJid(jid) {
   const rawUser = trimmed.slice(0, atIndex).split(":")[0].trim();
   const rawServer = trimmed.slice(atIndex + 1).trim().toLowerCase();
   if (!rawUser || !rawServer) return null;
-  const normalizedServer = rawServer === "c.us" ? "s.whatsapp.net" : rawServer;
+  const normalizedServer = rawServer === "c.us" || rawServer === "hosted"
+    ? "s.whatsapp.net"
+    : rawServer === "hosted.lid"
+      ? "lid"
+      : rawServer;
   return `${rawUser}@${normalizedServer}`;
 }
 
@@ -123,7 +127,118 @@ function findGroupParticipant(metadata, candidateJids) {
       .map(canonicalJid)
       .some((jid) => jid && normalizedCandidates.has(jid))
   );
-  return matches.length === 1 ? matches[0] : null;
+  if (matches.length === 0) return null;
+  return matches.find(isParticipantAdmin) || matches[0];
+}
+
+async function resolveJidAliases(sock, candidateJids) {
+  const list = Array.isArray(candidateJids) ? candidateJids : [candidateJids];
+  const seen = new Set(list.map(canonicalJid).filter(Boolean));
+  if (seen.size === 0) return [];
+
+  const lidMapping = sock?.signalRepository?.lidMapping;
+  if (!lidMapping) return [...seen];
+
+  for (const jid of [...seen]) {
+    try {
+      if (jid.endsWith("@s.whatsapp.net") && typeof lidMapping.getLIDForPN === "function") {
+        const mappedLid = canonicalJid(await lidMapping.getLIDForPN(jid));
+        if (mappedLid) seen.add(mappedLid);
+      } else if (jid.endsWith("@lid") && typeof lidMapping.getPNForLID === "function") {
+        const mappedPn = canonicalJid(await lidMapping.getPNForLID(jid));
+        if (mappedPn) seen.add(mappedPn);
+      }
+    } catch {
+      // Abaikan error lookup tunggal agar resolusi JID lain tetap berlanjut.
+    }
+  }
+  return [...seen];
+}
+
+async function resolveGroupParticipant(sock, metadata, candidateJids) {
+  const resolvedCandidates = await resolveJidAliases(sock, candidateJids);
+  if (resolvedCandidates.length === 0) {
+    return { participant: null, resolvedJids: [] };
+  }
+
+  const direct = findGroupParticipant(metadata, resolvedCandidates);
+  if (direct) {
+    return { participant: direct, resolvedJids: resolvedCandidates };
+  }
+
+  const lidMapping = sock?.signalRepository?.lidMapping;
+  const participants = metadata?.participants;
+  if (!lidMapping || !Array.isArray(participants) || participants.length === 0) {
+    return { participant: null, resolvedJids: resolvedCandidates };
+  }
+
+  const candidateSet = new Set(resolvedCandidates);
+  const hasLidCandidate = resolvedCandidates.some((jid) => jid.endsWith("@lid"));
+  const hasPnCandidate = resolvedCandidates.some((jid) => jid.endsWith("@s.whatsapp.net"));
+
+  if (hasLidCandidate && typeof lidMapping.getLIDsForPNs === "function") {
+    try {
+      const pns = [
+        ...new Set(
+          participants
+            .filter((entry) => canonicalJid(entry?.id)?.endsWith("@s.whatsapp.net") && !canonicalJid(entry?.lid))
+            .map((entry) => canonicalJid(entry.id))
+            .filter(Boolean)
+        ),
+      ];
+      if (pns.length > 0) {
+        const pairs = await lidMapping.getLIDsForPNs(pns);
+        const matchedPair = Array.isArray(pairs)
+          ? pairs.find((pair) => candidateSet.has(canonicalJid(pair?.lid)))
+          : null;
+        const matchedPn = canonicalJid(matchedPair?.pn);
+        if (matchedPn) {
+          const matchedParticipant = findGroupParticipant(metadata, [matchedPn]);
+          if (matchedParticipant) {
+            return {
+              participant: matchedParticipant,
+              resolvedJids: [...new Set([...resolvedCandidates, matchedPn])],
+            };
+          }
+        }
+      }
+    } catch {
+      // Tetap fail-closed jika batch lookup LID gagal.
+    }
+  }
+
+  if (hasPnCandidate && typeof lidMapping.getPNsForLIDs === "function") {
+    try {
+      const lids = [
+        ...new Set(
+          participants
+            .filter((entry) => canonicalJid(entry?.id)?.endsWith("@lid") && !canonicalJid(entry?.phoneNumber))
+            .map((entry) => canonicalJid(entry.id))
+            .filter(Boolean)
+        ),
+      ];
+      if (lids.length > 0) {
+        const pairs = await lidMapping.getPNsForLIDs(lids);
+        const matchedPair = Array.isArray(pairs)
+          ? pairs.find((pair) => candidateSet.has(canonicalJid(pair?.pn)))
+          : null;
+        const matchedLid = canonicalJid(matchedPair?.lid);
+        if (matchedLid) {
+          const matchedParticipant = findGroupParticipant(metadata, [matchedLid]);
+          if (matchedParticipant) {
+            return {
+              participant: matchedParticipant,
+              resolvedJids: [...new Set([...resolvedCandidates, matchedLid])],
+            };
+          }
+        }
+      }
+    } catch {
+      // Tetap fail-closed jika batch lookup PN gagal.
+    }
+  }
+
+  return { participant: null, resolvedJids: resolvedCandidates };
 }
 
 function installMessageGuard(sock) {
@@ -165,7 +280,8 @@ async function isGroupAdmin(sock, groupJid, participantJids) {
   if (!list.some(Boolean)) return false;
   try {
     const metadata = await sock.groupMetadata(groupJid);
-    return isParticipantAdmin(findGroupParticipant(metadata, list));
+    const { participant } = await resolveGroupParticipant(sock, metadata, list);
+    return isParticipantAdmin(participant);
   } catch (error) {
     console.error(`[GRUP] Gagal cek admin grup ${groupJid}:`, error?.message || "error tidak diketahui");
     return false;
@@ -222,7 +338,9 @@ module.exports = {
   parseModerationTarget,
   participantTargetJid,
   privateSenderNumber,
+  resolveGroupParticipant,
   resolveGroupParticipantJid,
+  resolveJidAliases,
   shouldIgnorePrivateMessage,
   wasBotGeneratedMessage,
 };
