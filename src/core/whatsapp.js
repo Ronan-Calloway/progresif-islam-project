@@ -13,7 +13,12 @@ const store = require("./store.js");
 const state = require("./state.js");
 
 const jidFromNumber = (num) => `${num}@s.whatsapp.net`;
-const numberFromJid = (jid) => jid.split("@")[0].split(":")[0];
+const numberFromJid = (jid) => {
+  if (typeof jid !== "string") return "";
+  const trimmed = jid.trim();
+  if (!trimmed) return "";
+  return trimmed.split("@")[0].split(":")[0].trim();
+};
 const participantTargetJid = (session) =>
   session.participantJid || jidFromNumber(session.number);
 
@@ -25,7 +30,15 @@ function ownerTargetJid() {
 }
 
 function canonicalJid(jid) {
-  return jid?.replace(/:\d+(?=@)/, "");
+  if (typeof jid !== "string") return null;
+  const trimmed = jid.trim();
+  const atIndex = trimmed.indexOf("@");
+  if (atIndex <= 0 || atIndex === trimmed.length - 1) return null;
+  const rawUser = trimmed.slice(0, atIndex).split(":")[0].trim();
+  const rawServer = trimmed.slice(atIndex + 1).trim().toLowerCase();
+  if (!rawUser || !rawServer) return null;
+  const normalizedServer = rawServer === "c.us" ? "s.whatsapp.net" : rawServer;
+  return `${rawUser}@${normalizedServer}`;
 }
 
 async function canonicalParticipantJid(sock, jid) {
@@ -39,9 +52,12 @@ async function canonicalParticipantJid(sock, jid) {
 
 function isBotSelfChat(sock, jid, fromMe) {
   if (!fromMe) return false;
+  const target = canonicalJid(jid);
+  if (!target) return false;
   return [sock.user?.id, sock.user?.lid]
+    .map(canonicalJid)
     .filter(Boolean)
-    .some((ownJid) => canonicalJid(ownJid) === canonicalJid(jid));
+    .some((ownJid) => ownJid === target);
 }
 
 function shouldIgnorePrivateMessage(sock, jid, fromMe) {
@@ -68,7 +84,46 @@ function extractText(msg) {
 }
 
 function isConfiguredOwnerJid(...jids) {
-  return jids.filter(Boolean).some((jid) => numberFromJid(jid) === cfg.OWNER_NUMBER);
+  const ownerNum = String(cfg.OWNER_NUMBER || "").trim();
+  if (!ownerNum) return false;
+  return jids.some((jid) => {
+    const num = numberFromJid(jid);
+    return Boolean(num && num === ownerNum);
+  });
+}
+
+function extractSenderJids(senderJid, message) {
+  const candidates = [
+    message?.key?.participant,
+    message?.key?.participantAlt,
+    message?.key?.participantPn,
+    senderJid,
+  ];
+  const seen = new Set();
+  for (const raw of candidates) {
+    const canon = canonicalJid(raw);
+    if (canon) seen.add(canon);
+  }
+  return [...seen];
+}
+
+function isParticipantAdmin(participant) {
+  return participant?.admin === "admin" || participant?.admin === "superadmin";
+}
+
+function findGroupParticipant(metadata, candidateJids) {
+  const participants = metadata?.participants;
+  if (!Array.isArray(participants)) return null;
+  const list = Array.isArray(candidateJids) ? candidateJids : [candidateJids];
+  const normalizedCandidates = new Set(list.map(canonicalJid).filter(Boolean));
+  if (normalizedCandidates.size === 0) return null;
+
+  const matches = participants.filter((entry) =>
+    [entry?.id, entry?.phoneNumber, entry?.lid]
+      .map(canonicalJid)
+      .some((jid) => jid && normalizedCandidates.has(jid))
+  );
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function installMessageGuard(sock) {
@@ -105,17 +160,12 @@ function wasBotGeneratedMessage(message) {
   return Boolean(message?.key?.fromMe && state.botGeneratedMessageIds.delete(message.key.id));
 }
 
-async function isGroupAdmin(sock, groupJid, participantJid) {
-  if (!participantJid) return false;
+async function isGroupAdmin(sock, groupJid, participantJids) {
+  const list = Array.isArray(participantJids) ? participantJids : [participantJids];
+  if (!list.some(Boolean)) return false;
   try {
     const metadata = await sock.groupMetadata(groupJid);
-    const participantNumber = numberFromJid(participantJid);
-    const member = metadata.participants.find((entry) =>
-      [entry.id, entry.phoneNumber, entry.lid]
-        .filter(Boolean)
-        .some((jid) => jid === participantJid || numberFromJid(jid) === participantNumber)
-    );
-    return member?.admin === "admin" || member?.admin === "superadmin";
+    return isParticipantAdmin(findGroupParticipant(metadata, list));
   } catch (error) {
     console.error(`[GRUP] Gagal cek admin grup ${groupJid}:`, error?.message || "error tidak diketahui");
     return false;
@@ -136,12 +186,7 @@ function parseModerationTarget(args, message) {
 async function resolveGroupParticipantJid(sock, groupJid, targetJid) {
   try {
     const metadata = await sock.groupMetadata(groupJid);
-    const target = canonicalJid(targetJid);
-    const participant = metadata.participants.find((entry) =>
-      [entry.id, entry.phoneNumber, entry.lid]
-        .filter(Boolean)
-        .some((jid) => canonicalJid(jid) === target)
-    );
+    const participant = findGroupParticipant(metadata, [targetJid]);
     return participant?.phoneNumber || participant?.id || participant?.lid || targetJid;
   } catch (error) {
     console.warn(`[MOD] Tidak bisa mencocokkan identitas target di ${groupJid}:`, error?.message || "error tidak diketahui");
@@ -163,11 +208,14 @@ module.exports = {
   canonicalJid,
   canonicalParticipantJid,
   ensureParticipantActionSucceeded,
+  extractSenderJids,
   extractText,
+  findGroupParticipant,
   installMessageGuard,
   isBotSelfChat,
   isConfiguredOwnerJid,
   isGroupAdmin,
+  isParticipantAdmin,
   jidFromNumber,
   numberFromJid,
   ownerTargetJid,

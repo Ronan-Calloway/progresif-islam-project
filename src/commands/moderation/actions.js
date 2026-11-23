@@ -11,20 +11,32 @@
 const cfg = require("../../../config.js");
 const store = require("../../core/store.js");
 const {
+  canonicalJid,
   ensureParticipantActionSucceeded,
+  extractSenderJids,
+  findGroupParticipant,
   isConfiguredOwnerJid,
-  isGroupAdmin,
+  isParticipantAdmin,
   numberFromJid,
   parseModerationTarget,
-  resolveGroupParticipantJid,
 } = require("../../core/whatsapp.js");
 const { issueWarning } = require("./auto-moderation.js");
 
-function isProtectedModerationTarget(sock, participantJid) {
-  const ownJids = [sock.user?.id, sock.user?.lid].filter(Boolean);
+function isProtectedModerationTarget(sock, ...participantJids) {
+  const validJids = participantJids.map((jid) => canonicalJid(jid)).filter(Boolean);
+  if (validJids.length === 0) return false;
+
+  const ownJids = [sock.user?.id, sock.user?.lid]
+    .map((jid) => canonicalJid(jid))
+    .filter(Boolean);
+  const ownNumbers = new Set(ownJids.map(numberFromJid).filter(Boolean));
   return (
-    isConfiguredOwnerJid(participantJid) ||
-    ownJids.some((jid) => numberFromJid(jid) === numberFromJid(participantJid))
+    isConfiguredOwnerJid(...validJids) ||
+    validJids.some((jid) => {
+      if (ownJids.includes(jid)) return true;
+      const num = numberFromJid(jid);
+      return Boolean(num && ownNumbers.has(num));
+    })
   );
 }
 
@@ -34,11 +46,49 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
 
   const [, command, args] = commandMatch;
   const action = command.toLowerCase();
-  const senderIsGroupAdmin = senderIsOwner ? false : await isGroupAdmin(sock, group.jid, senderJid);
-  if (!senderIsOwner && !senderIsGroupAdmin) {
-    console.warn(`[MOD] Command .${action} diabaikan: pengirim bukan owner atau admin grup.`);
+
+  if (message?.key?.fromMe === true) {
+    console.warn(`[MOD] Command .${action} diabaikan: berasal dari pesan fromMe.`);
     return true;
   }
+
+  const senderJids = extractSenderJids(senderJid, message);
+  if (senderJids.length === 0) {
+    console.warn(`[MOD] Command .${action} diabaikan: identitas pengirim kosong atau tidak valid.`);
+    return true;
+  }
+
+  const verifiedOwner = senderIsOwner === true && isConfiguredOwnerJid(...senderJids);
+  let metadata = null;
+  try {
+    metadata = await sock.groupMetadata(group.jid);
+  } catch (error) {
+    console.error(`[MOD] Gagal membaca metadata grup ${group.jid}:`, error?.message || "error tidak diketahui");
+    if (!verifiedOwner) {
+      await sock.sendMessage(group.jid, {
+        text: "⛔ Gagal memverifikasi status admin grup. Aksi moderasi ditolak demi keamanan.",
+      });
+      return true;
+    }
+  }
+
+  const senderParticipant = metadata ? findGroupParticipant(metadata, senderJids) : null;
+  const verifiedGroupAdmin = isParticipantAdmin(senderParticipant);
+  if (!verifiedOwner && !verifiedGroupAdmin) {
+    console.warn(
+      `[MOD] Command .${action} DITOLAK di "${group.name}": sender=${senderJids.join(",")} ` +
+        `admin=${senderParticipant?.admin || "none"} (bukan owner/admin grup).`
+    );
+    await sock.sendMessage(group.jid, {
+      text: "⛔ Akses ditolak: command moderasi hanya dapat digunakan oleh admin grup atau owner bot.",
+    });
+    return true;
+  }
+
+  console.log(
+    `[MOD] Command .${action} diizinkan di "${group.name}": sender=${senderJids.join(",")} ` +
+      `owner=${verifiedOwner} admin=${verifiedGroupAdmin} (${senderParticipant?.admin || "none"}).`
+  );
 
   const requestedTargetJid = parseModerationTarget(args, message);
   if (!requestedTargetJid) {
@@ -47,12 +97,25 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
     });
     return true;
   }
-  const targetJid = await resolveGroupParticipantJid(sock, group.jid, requestedTargetJid);
-  if (isProtectedModerationTarget(sock, targetJid)) {
+
+  const targetParticipant = metadata ? findGroupParticipant(metadata, [requestedTargetJid]) : null;
+  const targetJid =
+    targetParticipant?.phoneNumber ||
+    targetParticipant?.id ||
+    targetParticipant?.lid ||
+    requestedTargetJid;
+  const targetJids = [
+    requestedTargetJid,
+    targetParticipant?.id,
+    targetParticipant?.phoneNumber,
+    targetParticipant?.lid,
+  ].filter(Boolean);
+
+  if (isProtectedModerationTarget(sock, ...targetJids)) {
     await sock.sendMessage(group.jid, { text: "Aksi moderasi untuk owner atau akun bot ditolak." });
     return true;
   }
-  if (!senderIsOwner && action !== "warnings" && action !== "unban" && await isGroupAdmin(sock, group.jid, targetJid)) {
+  if (!verifiedOwner && action !== "warnings" && action !== "unban" && isParticipantAdmin(targetParticipant)) {
     await sock.sendMessage(group.jid, { text: "Admin grup tidak dapat memoderasi sesama admin grup." });
     return true;
   }
@@ -63,11 +126,11 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
     .replace(/\+?\d{5,20}/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const actorLabel = senderIsOwner ? "owner" : "admin grup";
+  const actorLabel = verifiedOwner ? "owner" : "admin grup";
 
   if (cfg.DRY_RUN && action !== "warnings") {
     console.log(
-      `[SIMULASI][MOD] ${senderIsOwner ? "Owner" : "Admin grup"} meminta .${action} target=${targetJid} grup="${group.name}"; tidak ada tindakan atau perubahan warning/ban.`
+      `[SIMULASI][MOD] ${verifiedOwner ? "Owner" : "Admin grup"} meminta .${action} target=${targetJid} grup="${group.name}"; tidak ada tindakan atau perubahan warning/ban.`
     );
     return true;
   }
@@ -87,16 +150,17 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
   }
 
   if (action === "kick" || action === "ban") {
-    if (action === "ban") {
-      store.setGroupBan(group.jid, number, {
-        participantJid: targetJid,
-        reason,
-        bannedAt: Date.now(),
-      });
-    }
     try {
-      const results = await sock.groupParticipantsUpdate(group.jid, [targetJid], "remove");
+      const removeJid = targetParticipant?.id || targetJid;
+      const results = await sock.groupParticipantsUpdate(group.jid, [removeJid], "remove");
       ensureParticipantActionSucceeded(results, action);
+      if (action === "ban") {
+        store.setGroupBan(group.jid, number, {
+          participantJid: targetJid,
+          reason,
+          bannedAt: Date.now(),
+        });
+      }
       const label = action === "ban" ? "diblokir dan dikeluarkan" : "dikeluarkan";
       console.log(`[MOD] ${number} ${label} dari grup "${group.name}" oleh ${actorLabel}.`);
       await sock.sendMessage(group.jid, {

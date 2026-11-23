@@ -235,12 +235,15 @@ test("group moderation commands allow group admins and owner while blocking regu
     },
   };
 
-  // 1. Anggota biasa ditolak tanpa balasan atau aksi
+  // 1. Anggota biasa ditolak dengan pesan akses ditolak dan tanpa aksi moderasi
   for (const cmd of [".warnings @628300", ".warn @628300", ".kick @628300", ".ban @628300", ".unban @628300"]) {
     await handleGroupMessage(sock, "group@g.us", regularSenderJid, cmd, {}, false);
+    assert.match(messages.at(-1).text, /Akses ditolak: command moderasi/);
   }
-  assert.equal(messages.length, 0);
+  assert.equal(messages.length, 5);
   assert.equal(participantActions.length, 0);
+  assert.equal(Object.keys(warnings).length, 0);
+  assert.equal(Object.keys(bans).length, 0);
 
   // 2. Admin grup dapat menjalankan .warnings, .warn, .kick, .ban, dan .unban ke anggota biasa
   await handleGroupMessage(sock, "group@g.us", adminJid, ".warnings @628300", {}, false);
@@ -285,6 +288,127 @@ test("group moderation commands allow group admins and owner while blocking regu
     action: "remove",
   });
   assert.match(messages.at(-1).text, /dikeluarkan: pelanggaran/);
+});
+
+test("group moderation security guards reject forged owner, fromMe, metadata failure, cross-domain collision, and owner phone-target", async (t) => {
+  const originalDryRun = cfg.DRY_RUN;
+  t.after(() => {
+    cfg.DRY_RUN = originalDryRun;
+  });
+  cfg.DRY_RUN = false;
+
+  const warnings = {};
+  const bans = {};
+  patchStore(t, {
+    getGroup: () => ({ jid: "group@g.us", name: "Grup keamanan" }),
+    getWarningCount: (_jid, num) => warnings[num] || 0,
+    addWarning: (_jid, num) => {
+      warnings[num] = (warnings[num] || 0) + 1;
+      return warnings[num];
+    },
+    setGroupBan: (_jid, num, record) => {
+      bans[num] = record;
+    },
+  });
+
+  const messages = [];
+  const participantActions = [];
+  const makeSock = (participants, shouldFailMetadata = false) => ({
+    user: { id: "628999:1@s.whatsapp.net", lid: "999999@lid" },
+    groupMetadata: async () => {
+      if (shouldFailMetadata) throw new Error("metadata unavailable");
+      return { participants };
+    },
+    sendMessage: async (jid, content) => messages.push({ jid, ...content }),
+    groupParticipantsUpdate: async (groupJid, targets, action) => {
+      participantActions.push({ groupJid, targets, action });
+      return targets.map((jid) => ({ jid, status: "200" }));
+    },
+  });
+
+  // 1. senderIsOwner: true palsu dengan JID non-owner ditolak
+  const sockBasic = makeSock([
+    { id: "628400@s.whatsapp.net", admin: null },
+    { id: "628300@s.whatsapp.net", admin: null },
+  ]);
+  await handleGroupMessage(sockBasic, "group@g.us", "628400@s.whatsapp.net", ".kick @628300", {}, true);
+  assert.match(messages.at(-1).text, /Akses ditolak/);
+  assert.equal(participantActions.length, 0);
+
+  // 2. Pesan fromMe ditolak
+  await handleGroupMessage(
+    sockBasic,
+    "group@g.us",
+    "628400@s.whatsapp.net",
+    ".kick @628300",
+    { key: { fromMe: true, participant: "628400@s.whatsapp.net" } },
+    true
+  );
+  assert.equal(participantActions.length, 0);
+
+  // 3. groupMetadata error -> fail-closed untuk non-owner
+  const sockBrokenMeta = makeSock([], true);
+  await handleGroupMessage(sockBrokenMeta, "group@g.us", "628100@s.whatsapp.net", ".ban @628300", {}, false);
+  assert.match(messages.at(-1).text, /Gagal memverifikasi status admin grup/);
+  assert.equal(participantActions.length, 0);
+  assert.equal(Object.keys(bans).length, 0);
+
+  // 4. Kolisi nomor lintas-domain (@s.whatsapp.net vs @lid) ditolak
+  const sockCrossDomain = makeSock([
+    { id: "12345@lid", admin: "admin" },
+    { id: "12345@s.whatsapp.net", admin: null },
+    { id: "628300@s.whatsapp.net", admin: null },
+  ]);
+  await handleGroupMessage(sockCrossDomain, "group@g.us", "12345@s.whatsapp.net", ".kick @628300", {}, false);
+  assert.match(messages.at(-1).text, /Akses ditolak/);
+  assert.equal(participantActions.length, 0);
+
+  // 5. Grup mode LID: admin dengan message.key.participant=@lid + participantAlt=@s.whatsapp.net berhasil,
+  //    anggota biasa dengan LID ditolak, dan admin tidak bisa ban owner via nomor HP
+  const ownerPhone = "628888888888";
+  const sockLid = makeSock([
+    { id: "111222333@lid", admin: "admin" },
+    { id: "444555666@lid", admin: null },
+    { id: `${cfg.OWNER_NUMBER}@lid`, phoneNumber: `${ownerPhone}@s.whatsapp.net`, admin: "superadmin" },
+    { id: "777888999@lid", phoneNumber: "628300@s.whatsapp.net", admin: null },
+  ]);
+
+  await handleGroupMessage(
+    sockLid,
+    "group@g.us",
+    "628444@s.whatsapp.net",
+    ".warn @628300 spam",
+    { key: { participant: "444555666@lid", participantAlt: "628444@s.whatsapp.net" } },
+    false
+  );
+  assert.match(messages.at(-1).text, /Akses ditolak/);
+  assert.equal(warnings["628300"], undefined);
+
+  await handleGroupMessage(
+    sockLid,
+    "group@g.us",
+    "628111@s.whatsapp.net",
+    `.ban @${ownerPhone}`,
+    { key: { participant: "111222333@lid", participantAlt: "628111@s.whatsapp.net" } },
+    false
+  );
+  assert.match(messages.at(-1).text, /owner atau akun bot ditolak/);
+  assert.equal(participantActions.length, 0);
+
+  await handleGroupMessage(
+    sockLid,
+    "group@g.us",
+    "628111@s.whatsapp.net",
+    ".kick @628300 rusuh",
+    { key: { participant: "111222333@lid", participantAlt: "628111@s.whatsapp.net" } },
+    false
+  );
+  assert.deepEqual(participantActions.at(-1), {
+    groupJid: "group@g.us",
+    targets: ["777888999@lid"],
+    action: "remove",
+  });
+  assert.match(messages.at(-1).text, /dikeluarkan: rusuh/);
 });
 
 test(".serverinfo reports generic OS, CPU, RAM, storage, and runtime without leaking host/user identity", async (t) => {
