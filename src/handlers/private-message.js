@@ -53,6 +53,12 @@ const {
 const { handleTranscribeCommand } = require("../commands/utilities/transcribe.js");
 const { handleTranslateCommand } = require("../commands/utilities/translate.js");
 const { handleTtsCommand } = require("../commands/utilities/tts.js");
+const { handleAudioEffectCommand } = require("../commands/utilities/audio-effects.js");
+const { handleImageFilterAndViralStickerCommand } = require("../commands/utilities/image-effects.js");
+const { handleDevToolCommand } = require("../commands/utilities/dev-tools.js");
+const { handlePublicInfoCommand } = require("../commands/utilities/public-info.js");
+const { handleQuickUtilityCommand } = require("../commands/utilities/quick-tools.js");
+const { handleFunCommand } = require("../commands/community/fun.js");
 const { handleVerificationStatus } = require("../commands/verification/status.js");
 const { handleUserMessage } = require("../commands/verification/session.js");
 const { handleAdminRegistration } = require("../commands/owner/bot-admins.js");
@@ -121,6 +127,13 @@ async function handlePrivateMessage(sock, msg) {
     await handleStickerWatermarkCommand(sock, remoteJid, trimmed, msg);
     return;
   }
+
+  if (await handleQuickUtilityCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handleAudioEffectCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handleImageFilterAndViralStickerCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handleFunCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handleDevToolCommand(sock, remoteJid, trimmed, msg)) return;
+  if (await handlePublicInfoCommand(sock, remoteJid, trimmed)) return;
 
   if (/^\.compress(?:\s|$)/i.test(trimmed)) {
     await handleCompressCommand(sock, remoteJid, jidFromNumber(senderNumber), msg);

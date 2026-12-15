@@ -61,6 +61,7 @@ const { handleGroupModerationCommand } = require("./src/commands/moderation/acti
 const { getModerationReason } = require("./src/commands/moderation/auto-moderation.js");
 const { buildQuestionSet, handleUserMessage } = require("./src/commands/verification/session.js");
 const { pollAllGroups } = require("./src/commands/verification/poller.js");
+const { processDueReminders } = require("./src/commands/utilities/quick-tools.js");
 const { handleVerificationStatus } = require("./src/commands/verification/status.js");
 const { extractWhatsAppInviteCode } = require("./src/commands/owner/groups.js");
 const { handleBotAdminCommand, handleOwnerCommand } = require("./src/commands/owner/index.js");
@@ -109,8 +110,12 @@ async function startBot() {
       console.log(`📋 Grup terdaftar saat ini: ${groups.length}`);
       console.log(`🧪 Mode simulasi: ${cfg.DRY_RUN ? "aktif, tidak ada aksi/pesan keluar" : "mati"}`);
       pollAllGroups(sock);
+      processDueReminders(sock);
       if (pollTimer) clearInterval(pollTimer);
-      pollTimer = setInterval(() => pollAllGroups(sock), cfg.POLL_INTERVAL_MS);
+      pollTimer = setInterval(() => {
+        pollAllGroups(sock);
+        processDueReminders(sock);
+      }, cfg.POLL_INTERVAL_MS);
     }
   });
 

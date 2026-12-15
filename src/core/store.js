@@ -52,6 +52,7 @@ function defaultData() {
     nextAdminRequestId: 1,
     groupNotes: {},
     groupAfk: {},
+    reminders: [],
   };
 }
 
@@ -423,6 +424,32 @@ module.exports = {
     delete groupMap[String(number)];
     saveData();
     return true;
+  },
+
+  // ---- pengingat terjadwal ----
+  addReminder(record) {
+    if (!Array.isArray(data.reminders)) data.reminders = [];
+    data.reminders.push(record);
+    saveData();
+    return record;
+  },
+  listDueReminders(now = Date.now()) {
+    if (!Array.isArray(data.reminders)) return [];
+    return data.reminders.filter((item) => Number(item.dueAt) <= now);
+  },
+  removeReminder(id) {
+    if (!Array.isArray(data.reminders)) return false;
+    const before = data.reminders.length;
+    data.reminders = data.reminders.filter((item) => item.id !== id);
+    if (data.reminders.length === before) return false;
+    saveData();
+    return true;
+  },
+  listRemindersForChat(chatJid) {
+    if (!Array.isArray(data.reminders)) return [];
+    return data.reminders
+      .filter((item) => item.chatJid === chatJid)
+      .sort((a, b) => Number(a.dueAt) - Number(b.dueAt));
   },
 };
 

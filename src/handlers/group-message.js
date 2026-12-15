@@ -46,6 +46,13 @@ const {
 const { handleTranscribeCommand } = require("../commands/utilities/transcribe.js");
 const { handleTranslateCommand } = require("../commands/utilities/translate.js");
 const { handleTtsCommand } = require("../commands/utilities/tts.js");
+const { handleAudioEffectCommand } = require("../commands/utilities/audio-effects.js");
+const { handleImageFilterAndViralStickerCommand } = require("../commands/utilities/image-effects.js");
+const { handleDevToolCommand } = require("../commands/utilities/dev-tools.js");
+const { handlePublicInfoCommand } = require("../commands/utilities/public-info.js");
+const { handleQuickUtilityCommand } = require("../commands/utilities/quick-tools.js");
+const { handleFunCommand } = require("../commands/community/fun.js");
+const { handleTicTacToeCommand } = require("../commands/games/tictactoe.js");
 const {
   handleActiveGameMessage,
   handleDisabledQuizNotice,
@@ -69,7 +76,8 @@ const { handleGroupModerationCommand } = require("../commands/moderation/actions
 const { getModerationReason, moderateMatchedMessage } = require("../commands/moderation/auto-moderation.js");
 
 const DRY_RUN_MEMBER_COMMANDS = [
-  ".tebakangka", ".tebakkata", ".tebak", ".jawabkata",
+  ".tebakangka", ".tebakkata", ".tebak", ".jawabkata", ".jawab",
+  ".susunkata", ".caklontong", ".tebakemoji", ".tebakbendera", ".mathrace", ".ttt", ".tictactoe", ".move",
   ".skor", ".topskor", ".profil", ".poll", ".vote",
   ".hasilpoll", ".tutupoll", ".note", ".listnote", ".addnote", ".delnote",
   ".jurnal", ".mp3", ".mp4", ".dl", ".tiktok", ".tt", ".ig", ".instagram", ".fb", ".facebook", ".x", ".twitter", ".yt", ".ytmp3", ".ytmp4",
@@ -129,7 +137,7 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     return;
   }
 
-  if (/^\.(kuis|kuisstatus|kuisstop|diskusi|fakta)\b/i.test(text)) {
+  if (/^\.(kuis|kuisstatus|kuisstop|diskusi)\b/i.test(text)) {
     await handleDisabledQuizNotice(sock, groupJid);
     return;
   }
@@ -160,6 +168,14 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     await handleAfkCommand(sock, group, senderJid, trimmed);
     return;
   }
+
+  if (await handleQuickUtilityCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleAudioEffectCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleImageFilterAndViralStickerCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleFunCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleDevToolCommand(sock, groupJid, trimmed, message)) return;
+  if (await handlePublicInfoCommand(sock, groupJid, trimmed)) return;
+  if (await handleTicTacToeCommand(sock, groupJid, senderJid, trimmed, message)) return;
 
   if (/^\.compress(?:\s|$)/i.test(trimmed)) {
     await handleCompressCommand(sock, groupJid, senderJid, message);
@@ -341,7 +357,7 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     return;
   }
 
-  if ([".tebakangka", ".tebakkata"].includes(command)) {
+  if ([".tebakangka", ".tebakkata", ".susunkata", ".caklontong", ".tebakemoji", ".tebakbendera", ".mathrace"].includes(command)) {
     await handleStartGameCommand(sock, groupJid, command);
     return;
   }

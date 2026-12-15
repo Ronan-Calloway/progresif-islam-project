@@ -16,6 +16,7 @@ module.exports = {
   sttInFlight: false,
   audioStickerInFlight: false,
   mediaEditInFlight: false,
+  audioEffectInFlight: false,
   ttsInFlight: false,
   lastOllamaFailureLogAt: 0,
   mp3DownloadInFlight: false,
