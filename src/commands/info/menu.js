@@ -11,202 +11,320 @@
 const fs = require("fs/promises");
 const cfg = require("../../../config.js");
 
+// Setiap perintah ditulis di barisnya sendiri beserta penjelasan singkat.
+// Format item: [perintah, penjelasan]
 const CATEGORIES = {
   ai: {
     title: "🤖 MENU AI",
-    summary: "Tanya jawab, baca teks dari gambar, rangkum obrolan",
     items: [
-      [".mathai <soal / foto>", "selesaikan soal matematika"],
-      [".ocr", "ambil teks dari gambar (balas/kirim foto)"],
-      [".stt", "ubah voice note jadi teks (balas VN)"],
-      [".tldr / .ringkas", "rangkum obrolan grup terakhir"],
+      [".mathai <soal / foto>", "selesaikan soal matematika, bisa dari foto"],
+      [".ocr", "ambil teks dari gambar (kirim / balas foto)"],
+      [".stt", "ubah voice note jadi teks (balas VN, alias .transcribe)"],
+      [".tldr", "rangkum obrolan grup terakhir (alias .ringkas)"],
       [".image <deskripsi>", "buat gambar dari teks"],
       [".imagetoskin", "ubah foto jadi skin 64x64"],
-      [".groq / .gemini / .cerebras <tanya>", "ngobrol dengan AI"],
-      [".openrouter / .soshumai <tanya>", "pilihan AI lainnya"],
-      [".resetai", "hapus memori percakapan AI"],
+      [".groq <tanya>", "ngobrol dengan AI Groq"],
+      [".gemini <tanya>", "ngobrol dengan AI Gemini"],
+      [".cerebras <tanya>", "ngobrol dengan AI Cerebras"],
+      [".openrouter <tanya>", "ngobrol dengan AI OpenRouter"],
+      [".soshumai <tanya>", "ngobrol dengan AI Soshumai"],
+      [".resetai", "hapus memori percakapan AI di chat ini"],
     ],
   },
-  media: {
-    title: "🧰 MEDIA & DOKUMEN",
-    summary: "Stiker, unduh video/lagu, kompres & ubah gambar",
+  stiker: {
+    title: "🎨 STIKER",
     items: [
-      [".sticker / .s", "foto/video jadi stiker"],
-      [".stickeraudio / .saudio", "video bersuara jadi stiker bersuara"],
-      [".smeme <atas>|<bawah>", "stiker meme dari gambar/stiker"],
-      [".qc <teks> / .brat <teks>", "stiker quote chat & brat"],
-      [".emojimix 😍+🔥", "gabungkan dua emoji jadi stiker"],
-      [".toimg / .tomp4", "stiker jadi gambar / video"],
-      [".wm <pack> | <author>", "ganti nama pack stiker"],
-      [".bw / .invert / .blur / .pixelate", "filter warna & efek foto"],
-      [".mirror / .flip / .rotate / .circle", "putar, balik, atau bingkai bulat"],
-      [".bass / .nightcore / .slow / .fast", "efek suara & kecepatan audio"],
-      [".chipmunk / .deep / .robot / .echo", "pengubah suara audio/video"],
-      [".reverseaudio / .earrape", "balik audio / distorsi keras"],
-      [".tovn / .toaudio", "ubah ke voice note / ekstrak MP3"],
-      [".mp3 / .mp4 / .dl <link>", "unduh dari sosmed (tambah mp3 / mp4)"],
-      [".tiktok / .ig / .fb / .x / .yt <link>", "unduh per platform"],
-      [".img2pdf", "gabungkan gambar jadi PDF"],
-      [".compress / .resize / .crop", "kecilkan, ubah ukuran, potong gambar"],
-      [".qr <teks> / .readqr", "buat atau baca kode QR"],
-      [".tts [kode] <teks>", "ubah teks jadi suara"],
-      [".translate <kode> <teks>", "terjemahkan teks"],
+      [".sticker", "foto / video jadi stiker (alias .s)"],
+      [".stickeraudio", "video bersuara jadi stiker bersuara (alias .saudio, GIF ditolak)"],
+      [".smeme <atas>|<bawah>", "buat stiker meme dari gambar / stiker"],
+      [".qc <teks>", "stiker kutipan chat dengan namamu"],
+      [".brat <teks>", "stiker teks gaya brat"],
+      [".emojimix <😍+🔥>", "gabungkan dua emoji jadi stiker"],
+      [".toimg", "stiker jadi gambar (balas stiker)"],
+      [".tomp4", "stiker animasi jadi video (balas stiker)"],
+      [".wm <pack> | <author>", "ganti nama pack & author stiker (alias .take)"],
+    ],
+  },
+  foto: {
+    title: "🖼️ FOTO & DOKUMEN",
+    items: [
+      [".bw", "ubah foto jadi hitam putih (alias .grayscale)"],
+      [".invert", "balik warna foto (alias .negatif)"],
+      [".blur [1-30]", "buat foto jadi buram"],
+      [".pixelate [4-64]", "efek mozaik / pixel"],
+      [".mirror", "cermin kiri-kanan"],
+      [".flip", "balik atas-bawah"],
+      [".rotate [derajat]", "putar foto, contoh: .rotate 90"],
+      [".circle", "potong foto jadi bulat"],
+      [".compress", "kecilkan ukuran foto / video"],
+      [".resize <lebar>x<tinggi>", "ubah ukuran gambar"],
+      [".crop", "potong gambar sesuai rasio / ukuran"],
+      [".img2pdf", "gabungkan satu atau beberapa gambar jadi PDF"],
+      [".qr <teks>", "buat kode QR dari teks / link"],
+      [".readqr", "baca isi kode QR dari gambar"],
+    ],
+  },
+  audio: {
+    title: "🎧 AUDIO & SUARA",
+    items: [
+      [".tts [kode] <teks>", "ubah teks jadi suara (voice note)"],
+      [".tovn", "ubah audio / video jadi voice note"],
+      [".toaudio", "ambil audio MP3 dari video"],
+      [".bass", "efek bass tebal"],
+      [".nightcore", "nada naik + tempo cepat"],
+      [".slow", "perlambat audio"],
+      [".fast", "percepat audio"],
+      [".chipmunk", "suara cempreng ala tupai"],
+      [".deep", "suara berat & dalam"],
+      [".robot", "suara robot"],
+      [".echo", "efek gema"],
+      [".reverseaudio", "putar balik audio"],
+      [".earrape", "distorsi keras (hati-hati volume)"],
+    ],
+  },
+  unduh: {
+    title: "📥 UNDUH SOSMED",
+    items: [
+      [".mp3 <link>", "unduh audio dari link sosmed"],
+      [".mp4 <link>", "unduh video dari link sosmed"],
+      [".dl <link> [mp3|mp4]", "unduh otomatis dari platform apa pun"],
+      [".tiktok <link>", "unduh dari TikTok (alias .tt)"],
+      [".ig <link>", "unduh dari Instagram"],
+      [".fb <link>", "unduh dari Facebook"],
+      [".x <link>", "unduh dari X / Twitter"],
+      [".yt <link>", "unduh dari YouTube (.ytmp3 untuk audio)"],
     ],
   },
   ref: {
     title: "📚 REFERENSI & INFO",
-    summary: "Wiki, KBBI, BMKG, lirik, kripto, GitHub, anime, Islami",
     items: [
       [".wiki <topik>", "ringkasan Wikipedia"],
-      [".kbbi <kata>", "arti kata"],
-      [".jurnal <topik>", "cari jurnal ilmiah"],
+      [".kbbi <kata>", "arti kata menurut KBBI"],
+      [".jurnal <topik>", "cari artikel jurnal ilmiah"],
       [".cuaca <kota>", "cuaca saat ini"],
-      [".gempa", "info gempa terkini BMKG"],
-      [".kurs <jumlah> <dari> <ke>", "konversi mata uang, contoh: .kurs 10 usd idr"],
-      [".kripto <koin>", "harga & perubahan 24j kripto"],
-      [".lirik <judul lagu>", "cari lirik lagu"],
-      [".anime / .manga <judul>", "cari info anime & manga"],
-      [".github <user> / .npm <paket>", "info profil GitHub & paket npm"],
-      [".expand <link pendek>", "cek tujuan asli link singkat"],
+      [".gempa", "info gempa terbaru dari BMKG"],
+      [".kurs <jml> <dari> <ke>", "konversi mata uang, contoh: .kurs 10 usd idr"],
+      [".kripto <koin>", "harga kripto + perubahan 24 jam"],
+      [".lirik <judul>", "cari lirik lagu"],
+      [".anime <judul>", "info anime"],
+      [".manga <judul>", "info manga"],
+      [".github <user>", "profil GitHub"],
+      [".npm <paket>", "info paket npm"],
+      [".expand <link pendek>", "lihat tujuan asli link singkat (alias .ceklink)"],
+    ],
+  },
+  islami: {
+    title: "🕌 ISLAMI",
+    items: [
       [".quran <surah:ayat>", "ayat Al-Qur'an, contoh: .quran 1:1"],
       [".sholat <kota>", "jadwal sholat hari ini"],
-      [".asmaulhusna [no/kata]", "99 nama Allah beserta arti"],
-      [".doa [cari] / .hijriah", "doa harian & tanggal Hijriah"],
+      [".asmaulhusna [no/kata]", "99 nama Allah beserta artinya"],
+      [".doa [judul]", "doa harian lengkap dengan arti"],
+      [".hijriah [tanggal]", "konversi ke tanggal Hijriah"],
     ],
   },
   dev: {
     title: "🧮 TEKS, HITUNG & DEV TOOLS",
-    summary: "Kalkulator, konversi satuan, sandi, hash, DNS, IP",
     items: [
-      [".calc <ekspresi>", "kalkulator matematika (mis. .calc (5+3)*2)"],
-      [".konversi <angka> <dari> <ke>", "suhu, panjang, berat, data, waktu"],
-      [".fancy / .alay / .balikkata", "gaya font unicode, alay & balik teks"],
+      [".translate <kode> <teks>", "terjemahkan teks (alias .tr)"],
+      [".calc <ekspresi>", "kalkulator, contoh: .calc (5+3)*2"],
+      [".konversi <angka> <dari> <ke>", "ubah satuan suhu, panjang, berat, data, waktu"],
+      [".fancy <teks>", "ubah teks jadi berbagai gaya font"],
+      [".alay <teks>", "ubah teks jadi gaya alay"],
+      [".balikkata <teks>", "balik urutan teks"],
       [".hitungkata <teks>", "hitung kata, karakter & baris"],
-      [".morse <teks/sandi>", "encode & decode sandi Morse"],
-      [".base64enc / .base64dec <teks>", "encode & decode Base64"],
-      [".hash [algo] <teks>", "MD5, SHA1, SHA256, SHA512"],
-      [".uuid [jumlah] / .passgen [pjg]", "buat UUID & password acak aman"],
-      [".shorturl <url>", "perpendek tautan"],
-      [".dns <domain> / .ip <target>", "cek DNS & lokasi IP publik"],
+      [".morse <teks / kode>", "teks ↔ sandi Morse otomatis"],
+      [".base64enc <teks>", "enkode ke Base64"],
+      [".base64dec <kode>", "dekode dari Base64"],
+      [".hash [algo] <teks>", "hash MD5 / SHA1 / SHA256 / SHA512"],
+      [".uuid [jumlah]", "buat UUID acak"],
+      [".passgen [panjang]", "buat password acak yang kuat"],
+      [".shorturl <url>", "perpendek link"],
+      [".dns <domain>", "cek rekaman DNS domain"],
+      [".ip <ip / domain>", "cek lokasi & ISP alamat IP"],
+    ],
+  },
+  game: {
+    title: "🎮 GAME",
+    items: [
+      [".tebakangka", "tebak angka 1-50, jawab dengan .tebak <angka>"],
+      [".tebakkata", "tebak kata dari petunjuk, jawab .jawabkata <kata>"],
+      [".susunkata", "susun huruf acak jadi kata, jawab .jawab <kata>"],
+      [".caklontong", "tebak-tebakan lucu, jawab .jawab <jawaban>"],
+      [".tebakemoji", "tebak arti emoji, jawab .jawab <jawaban>"],
+      [".tebakbendera", "tebak negara dari bendera, jawab .jawab <negara>"],
+      [".mathrace", "adu cepat hitung, jawab .jawab <angka>"],
+      [".ttt @lawan", "Tic-Tac-Toe lawan teman (atau .ttt bot), langkah .ttt <1-9>"],
+      [".skor", "lihat skor game kamu"],
+      [".topskor", "papan peringkat skor grup"],
+      [".profil", "lihat profil & statistikmu"],
+    ],
+  },
+  fun: {
+    title: "🎲 HIBURAN",
+    items: [
+      [".apakah <pertanyaan>", "kerang ajaib: ya / tidak"],
+      [".kapankah <pertanyaan>", "kerang ajaib: kapan"],
+      [".bisakah <pertanyaan>", "kerang ajaib: bisa atau tidak"],
+      [".siapakah <pertanyaan>", "pilih anggota grup secara acak"],
+      [".pilih <a> | <b> | <c>", "bantu memilih salah satu opsi"],
+      [".cekkhodam [nama]", "cek khodam (hiburan)"],
+      [".cekjodoh <nama1> & <nama2>", "cek kecocokan (hiburan)"],
+      [".rate <sesuatu>", "beri nilai 1-100"],
+      [".dadu", "lempar dadu"],
+      [".koin", "lempar koin"],
+      [".suit <batu|gunting|kertas>", "main suit lawan bot"],
+      [".truth", "pertanyaan truth"],
+      [".dare", "tantangan dare"],
+      [".pantun", "pantun acak"],
+      [".quotes", "kutipan acak"],
+      [".fakta", "fakta unik acak"],
     ],
   },
   grup: {
-    title: "🎮 GRUP, GAME & HIBURAN",
-    summary: "Mini-game, Tic-Tac-Toe, kerang ajaib, poll, AFK, catatan",
+    title: "👥 KOMUNITAS GRUP",
     items: [
-      [".tebakangka / .tebakkata", "tebak angka 1-50 & tebak kata"],
-      [".susunkata / .caklontong", "acak kata & tebak-tebakan logika"],
-      [".tebakemoji / .tebakbendera", "tebak arti emoji & bendera negara"],
-      [".mathrace", "adu cepat hitung matematika (.jawab <angka>)"],
-      [".ttt @lawan (atau .ttt bot)", "main Tic-Tac-Toe (.ttt <1-9>)"],
-      [".skor / .topskor / .profil", "lihat skor dan peringkat"],
-      [".apakah / .kapankah / .siapakah / .bisakah / .pilih", "kerang ajaib & pengambil keputusan"],
-      [".cekkhodam / .cekjodoh / .rate", "hiburan cek acak grup"],
-      [".dadu / .koin / .suit", "lempar dadu, koin, batu-gunting-kertas"],
-      [".truth / .dare / .pantun / .quotes / .fakta", "kartu tantangan, pantun, kutipan & fakta"],
-      [".poll / .vote / .hasilpoll / .tutupoll", "buat & ikuti polling"],
-      [".note / .listnote / .addnote / .delnote", "catatan penting grup"],
-      [".afk [alasan] / .remind <waktu> <pesan>", "status AFK & pengingat terjadwal"],
-      [".ping / .getpp [@target] / .infogrup", "cek respon bot, foto profil & info grup"],
-      [".saran / .lapor / .verifstatus (DM)", "masukan ke owner & status verifikasi"],
+      [".poll <pertanyaan> | <opsi>...", "buat polling grup"],
+      [".vote <nomor>", "ikut memilih di polling aktif"],
+      [".hasilpoll", "lihat hasil polling sementara"],
+      [".tutupoll", "tutup polling (pembuat / admin / owner)"],
+      [".note <judul>", "baca catatan grup"],
+      [".listnote", "daftar semua catatan grup"],
+      [".addnote <judul> | <isi>", "tambah catatan (admin)"],
+      [".delnote <judul>", "hapus catatan (admin)"],
+      [".afk [alasan]", "tandai kamu sedang tidak ada"],
+      [".remind <waktu> <pesan>", "pengingat, contoh: .remind 10m minum obat (.remind list)"],
+      [".ping", "cek respon & uptime bot"],
+      [".getpp [@anggota]", "ambil foto profil"],
+      [".infogrup", "info nama, anggota & deskripsi grup"],
+      [".saran <pesan>", "kirim saran ke owner (privat)"],
+      [".lapor <pesan>", "laporkan masalah ke owner (privat)"],
+      [".verifstatus", "cek status verifikasi join (di DM bot)"],
     ],
   },
   admin: {
     title: "🛡️ ADMIN & MODERASI",
-    summary: "Khusus admin grup, admin bot, dan owner",
     items: [
-      [".open / .close", "buka / tutup chat grup"],
+      [".open", "buka grup untuk semua anggota"],
+      [".close", "tutup grup: hanya admin yang bisa chat"],
       [".warn @anggota [alasan]", "beri peringatan"],
       [".warnings @anggota", "cek jumlah peringatan"],
-      [".kick @anggota", "keluarkan anggota"],
-      [".ban / .unban @anggota", "blokir / cabut blokir"],
-      [".promote / .demote @anggota", "jadikan / copot admin grup"],
-      [".tagall [pesan] / .hidetag <pesan>", "sebut semua anggota grup"],
-      [".linkgrup / .revoke", "ambil atau reset link grup"],
-      [".setname <nama> / .setdesc <desk>", "ubah nama & deskripsi grup"],
-      [".del (balas pesan)", "hapus pesan bot/anggota"],
-      [".daftaradmin [alasan] (DM)", "daftar jadi admin bot"],
-      [".adminmenu (DM)", "menu khusus admin bot"],
+      [".kick @anggota [alasan]", "keluarkan anggota"],
+      [".ban @anggota [alasan]", "blokir & keluarkan anggota"],
+      [".unban @anggota", "cabut blokir anggota"],
+      [".promote @anggota", "jadikan admin grup"],
+      [".demote @anggota", "copot admin grup (hanya owner)"],
+      [".tagall [pesan]", "sebut semua anggota"],
+      [".hidetag <pesan>", "kirim pesan dengan semua anggota ter-tag diam-diam"],
+      [".linkgrup", "ambil link undangan grup"],
+      [".revoke", "reset link undangan grup"],
+      [".setname <nama>", "ubah nama grup"],
+      [".setdesc <deskripsi>", "ubah deskripsi grup"],
+      [".del", "hapus pesan yang dibalas (pesan bot / anggota)"],
+      [".daftaradmin [alasan]", "daftar jadi admin bot (kirim di DM bot)"],
+      [".adminmenu", "menu khusus admin bot (di DM bot)"],
     ],
   },
   owner: {
-    title: "👑 OWNER (DM)",
-    summary: "Hanya untuk pemilik bot",
+    title: "👑 OWNER (DM BOT)",
     items: [
-      [".addgroup / .delgroup / .listgroup / .testgroup", "kelola grup terdaftar"],
-      [".pending / .review / .approve / .reject / .cancel", "kelola verifikasi join"],
-      [".pendingadmin / .approveadmin / .rejectadmin", "kelola pendaftaran admin bot"],
-      [".listadmin / .deladmin / .banlist", "daftar admin & ban"],
-      [".broadcast / .status / .pause / .resume / .ollama", "kontrol bot"],
+      [".addgroup <link>", "daftarkan grup untuk dipantau"],
+      [".delgroup <nomor>", "hapus grup dari daftar"],
+      [".listgroup", "daftar grup terdaftar"],
+      [".testgroup <nomor>", "uji akses bot ke grup"],
+      [".pending", "daftar verifikasi yang menunggu"],
+      [".review <id>", "lihat jawaban verifikasi"],
+      [".approve <id>", "setujui calon anggota"],
+      [".reject <id>", "tolak calon anggota"],
+      [".cancel <id>", "batalkan sesi verifikasi"],
+      [".banlist <nomor>", "lihat daftar ban sebuah grup"],
+      [".pendingadmin", "daftar pendaftaran admin bot"],
+      [".approveadmin <id>", "setujui pendaftar admin bot"],
+      [".rejectadmin <id>", "tolak pendaftar admin bot"],
+      [".listadmin", "daftar admin bot aktif"],
+      [".deladmin <nomor>", "cabut status admin bot"],
+      [".broadcast <pesan>", "kirim pesan ke semua grup terdaftar"],
+      [".status", "status & ringkasan bot"],
+      [".pause", "jeda pemantauan verifikasi"],
+      [".resume", "lanjutkan pemantauan verifikasi"],
+      [".ollama", "kontrol AI lokal Ollama"],
     ],
   },
   info: {
-    title: "ℹ️ INFO",
-    summary: "Tentang bot dan server",
+    title: "ℹ️ INFO BOT",
     items: [
       ["!about", "tentang bot ini"],
       [".serverinfo", "status server bot"],
+      [".menu [kategori]", "tampilkan menu ini"],
     ],
   },
+};
+
+const ALL_KEYS = [
+  "ai", "stiker", "foto", "audio", "unduh", "ref", "islami",
+  "dev", "game", "fun", "grup", "admin", "owner", "info",
+];
+
+// Filter `.menu <kategori>`; satu kata bisa membuka beberapa seksi sekaligus.
+const CATEGORY_GROUPS = {
+  ai: ["ai"],
+  stiker: ["stiker"],
+  sticker: ["stiker"],
+  foto: ["foto"],
+  gambar: ["foto"],
+  audio: ["audio"],
+  suara: ["audio"],
+  unduh: ["unduh"],
+  download: ["unduh"],
+  dl: ["unduh"],
+  media: ["stiker", "foto", "audio", "unduh"],
+  utilitas: ["stiker", "foto", "audio", "unduh"],
+  ref: ["ref", "islami"],
+  referensi: ["ref", "islami"],
+  info: ["info"],
+  islami: ["islami"],
+  dev: ["dev"],
+  tools: ["dev"],
+  util: ["dev"],
+  game: ["game"],
+  fun: ["fun"],
+  hiburan: ["fun"],
+  grup: ["grup"],
+  komunitas: ["grup"],
+  admin: ["admin"],
+  mod: ["admin"],
+  moderasi: ["admin"],
+  owner: ["owner"],
 };
 
 function renderCategory(key) {
   const { title, items } = CATEGORIES[key];
   const lines = items.map(([cmd, desc], index) => {
-    const branch = index === items.length - 1 ? "└─" : "├─";
-    const rail = index === items.length - 1 ? " " : "│";
-    return `│  ${branch} *${cmd}*\n${rail}      _${desc}_`;
+    const last = index === items.length - 1;
+    return `│  ${last ? "└─" : "├─"} *${cmd}*\n│  ${last ? "   " : "│  "}  ↳ _${desc}_`;
   });
   return `┌─ ${title}\n${lines.join("\n")}`;
 }
 
-const MENU_SECTIONS = Object.fromEntries(Object.keys(CATEGORIES).map((key) => [key, renderCategory(key)]));
+const MENU_SECTIONS = Object.fromEntries(ALL_KEYS.map((key) => [key, renderCategory(key)]));
 
-const CATEGORY_ALIASES = {
-  info: "info",
-  ai: "ai",
-  media: "media",
-  utilitas: "media",
-  ref: "ref",
-  referensi: "ref",
-  islami: "ref",
-  grup: "grup",
-  komunitas: "grup",
-  game: "grup",
-  admin: "admin",
-  mod: "admin",
-  moderasi: "admin",
-  owner: "owner",
-  dev: "dev",
-  tools: "dev",
-  util: "dev",
-  fun: "grup",
-  hiburan: "grup",
-};
-
-const OVERVIEW_KEYS = ["ai", "media", "ref", "dev", "grup", "admin", "owner"];
-
-const MENU_TEXT =
+const MENU_HEADER =
   "✦ 〔 RONAN CALLOWAY BOT 〕\n" +
   "_Verifikasi · Moderasi · AI · Utilitas_\n\n" +
-  "Pilih kategori, lalu ketik perintah di sebelahnya untuk melihat daftar lengkap beserta fungsinya.\n\n" +
-  OVERVIEW_KEYS.map((key) => {
-    const { title, summary } = CATEGORIES[key];
-    return `${title}\n   ${summary}\n   ➜ *.menu ${key}*`;
-  }).join("\n\n") +
-  "\n\n─────────────\n" +
-  "*Contoh cepat*\n" +
-  "• Kirim foto + *.sticker* → jadi stiker\n" +
-  "• *.mp3 <link>* → unduh lagu dari sosmed\n" +
-  "• *.cuaca Jakarta* → cek cuaca\n" +
-  "• Balas voice note + *.stt* → jadi teks\n\n" +
-  "_Tanda < > berarti isi sendiri, [ ] berarti boleh dikosongkan. Info bot: !about_";
+  "Tanda *< >* = isi sendiri, *[ ]* = boleh dikosongkan.\n" +
+  "Banyak perintah bekerja dengan *membalas* pesan / media yang dimaksud.\n";
+
+const MENU_FOOTER =
+  "\n\n_Ingin satu bagian saja? Ketik .menu <ai | stiker | foto | audio | unduh | ref | islami | dev | game | fun | grup | admin | owner>_";
+
+const MENU_TEXT =
+  MENU_HEADER + "\n" + ALL_KEYS.map((key) => MENU_SECTIONS[key]).join("\n│\n") + MENU_FOOTER;
 
 async function sendMenu(sock, chatJid, categoryArg = "") {
-  const categoryKey = CATEGORY_ALIASES[String(categoryArg || "").trim().toLowerCase()];
-  if (categoryKey) {
+  const groupKeys = CATEGORY_GROUPS[String(categoryArg || "").trim().toLowerCase()];
+  if (groupKeys) {
     await sock.sendMessage(chatJid, {
-      text: `${MENU_SECTIONS[categoryKey]}\n\n_Kembali ke daftar kategori: .menu_`,
+      text: `✦ 〔 MENU ${String(categoryArg).trim().toUpperCase()} 〕\n\n${groupKeys.map((key) => MENU_SECTIONS[key]).join("\n│\n")}\n\n_Semua menu: ketik .menu_`,
     });
     return;
   }
