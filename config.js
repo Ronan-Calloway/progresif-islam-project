@@ -58,8 +58,10 @@ module.exports = {
   MP3_MAX_FILE_SIZE_BYTES: 16 * 1024 * 1024,
   MP3_DOWNLOAD_TIMEOUT_MS: 120 * 1000,
   MP3_OUTPUT_DIR: process.env.MP3_OUTPUT_DIR || "./tmp/mp3",
-  MP4_MAX_DURATION_SECONDS: Number(process.env.MP4_MAX_DURATION_SECONDS) || 10 * 60,
-  MP4_MAX_FILE_SIZE_BYTES: Number(process.env.MP4_MAX_FILE_SIZE_BYTES) || 25 * 1024 * 1024,
+  MP4_DOWNLOAD_TIMEOUT_MS: Number(process.env.MP4_DOWNLOAD_TIMEOUT_MS) || 5 * 60 * 1000,
+  MP4_MAX_DURATION_SECONDS: Number(process.env.MP4_MAX_DURATION_SECONDS) || 30 * 60,
+  MP4_VIDEO_INLINE_MAX_BYTES: Number(process.env.MP4_VIDEO_INLINE_MAX_BYTES) || 50 * 1024 * 1024,
+  MP4_MAX_FILE_SIZE_BYTES: Number(process.env.MP4_MAX_FILE_SIZE_BYTES) || 1536 * 1024 * 1024,
   MEDIA_OUTPUT_DIR: process.env.MEDIA_OUTPUT_DIR || "./tmp/media",
 
   MENU_IMAGE_PATH: process.env.MENU_IMAGE_PATH || "/home/ronancalloway/Downloads/furreh/afurrypfp1.png",

@@ -19,6 +19,15 @@ const {
   TEBAK_BENDERA_BANK,
   TEBAK_EMOJI_BANK,
 } = require("./banks.js");
+const {
+  ASAH_OTAK_BANK,
+  SIAPAKAH_AKU_BANK,
+  TEKA_TEKI_BANK,
+  TEBAK_IBUKOTA_BANK,
+  TEBAK_KIMIA_BANK,
+  TEBAK_LAGU_BANK,
+  TEBAK_SEJARAH_BANK,
+} = require("./banks-wave2.js");
 
 function scrambleWord(word) {
   const letters = String(word || "").toUpperCase().split("");
@@ -121,6 +130,34 @@ function createGroupGame(command) {
       expiresAt,
     };
   }
+  if (command === ".tebaklagu") {
+    const item = pickRandom(TEBAK_LAGU_BANK);
+    return { type: "tebaklagu", clue: item.lyric, word: item.answer, aliases: item.aliases, attempts: 0, maxAttempts: 20, expiresAt };
+  }
+  if (command === ".tebakkimia") {
+    const item = pickRandom(TEBAK_KIMIA_BANK);
+    return { type: "tebakkimia", clue: item.clue, word: item.answer, aliases: item.aliases, attempts: 0, maxAttempts: 20, expiresAt };
+  }
+  if (command === ".tebakibukota") {
+    const item = pickRandom(TEBAK_IBUKOTA_BANK);
+    return { type: "tebakibukota", clue: item.country, word: item.answer, aliases: item.aliases, attempts: 0, maxAttempts: 20, expiresAt };
+  }
+  if (command === ".tebaksejarah") {
+    const item = pickRandom(TEBAK_SEJARAH_BANK);
+    return { type: "tebaksejarah", clue: item.clue, word: item.answer, aliases: item.aliases, attempts: 0, maxAttempts: 20, expiresAt };
+  }
+  if (command === ".siapakahaku") {
+    const item = pickRandom(SIAPAKAH_AKU_BANK);
+    return { type: "siapakahaku", clue: item.clue, word: item.answer, aliases: item.aliases, attempts: 0, maxAttempts: 20, expiresAt };
+  }
+  if (command === ".asahotak") {
+    const item = pickRandom(ASAH_OTAK_BANK);
+    return { type: "asahotak", clue: item.question, word: item.answer, aliases: item.aliases, attempts: 0, maxAttempts: 20, expiresAt };
+  }
+  if (command === ".tekateki") {
+    const item = pickRandom(TEKA_TEKI_BANK);
+    return { type: "tekateki", clue: item.question, word: item.answer, aliases: item.aliases, attempts: 0, maxAttempts: 20, expiresAt };
+  }
   return {
     type: "word",
     ...pickRandom(cfg.WORD_GAME_BANK),
@@ -139,6 +176,13 @@ function formatGameName(type) {
     tebakemoji: "Tebak emoji",
     tebakbendera: "Tebak bendera",
     mathrace: "Cepat hitung",
+    tebaklagu: "Tebak lagu",
+    tebakkimia: "Tebak unsur kimia",
+    tebakibukota: "Tebak ibu kota",
+    tebaksejarah: "Tebak sejarah",
+    siapakahaku: "Siapakah aku",
+    asahotak: "Asah otak",
+    tekateki: "Teka-teki",
   })[type] || "Permainan";
 }
 
@@ -160,6 +204,27 @@ function formatNewGameMessage(game) {
   }
   if (game.type === "mathrace") {
     return `⚡ *Cepat Hitung (Math Race)*\nHitung cepat: *${game.expression} = ?*\n\nKetik *.jawab <angka>* untuk menjadi yang tercepat!`;
+  }
+  if (game.type === "tebaklagu") {
+    return `🎶 *Tebak Judul Lagu*\n"${game.clue}"\n\nJawab dengan *.jawab <judul>* (berlaku 2 menit).`;
+  }
+  if (game.type === "tebakkimia") {
+    return `⚗️ *Tebak Unsur Kimia*\n${game.clue}\n\nJawab dengan *.jawab <nama unsur>*`;
+  }
+  if (game.type === "tebakibukota") {
+    return `🏛️ *Tebak Ibu Kota*\nApa ibu kota negara *${game.clue}*?\n\nJawab dengan *.jawab <nama kota>*`;
+  }
+  if (game.type === "tebaksejarah") {
+    return `📜 *Tebak Sejarah*\n${game.clue}\n\nJawab dengan *.jawab <jawaban>*`;
+  }
+  if (game.type === "siapakahaku") {
+    return `🕵️ *Siapakah Aku?*\n${game.clue}\n\nJawab dengan *.jawab <jawaban>*`;
+  }
+  if (game.type === "asahotak") {
+    return `🧠 *Asah Otak*\n${game.clue}\n\nJawab dengan *.jawab <jawaban>*`;
+  }
+  if (game.type === "tekateki") {
+    return `❓ *Teka-Teki*\n${game.clue}\n\nJawab dengan *.jawab <jawaban>*`;
   }
   return `🔤 Tebak kata dimulai!\nPetunjuk: ${game.hint}\n\nJawab dengan *.jawabkata <kata>*. Ronde berlaku 2 menit.`;
 }

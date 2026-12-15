@@ -59,6 +59,13 @@ const { handleDevToolCommand } = require("../commands/utilities/dev-tools.js");
 const { handlePublicInfoCommand } = require("../commands/utilities/public-info.js");
 const { handleQuickUtilityCommand } = require("../commands/utilities/quick-tools.js");
 const { handleFunCommand } = require("../commands/community/fun.js");
+const { handleEconomyCommand } = require("../commands/economy/rpg.js");
+const { handlePhotoMemeCommand } = require("../commands/utilities/photo-memes.js");
+const { handleVideoEffectCommand } = require("../commands/utilities/video-effects.js");
+const { handleTextCipherCommand } = require("../commands/utilities/text-ciphers.js");
+const { handleScienceMathCommand } = require("../commands/utilities/science-math.js");
+const { handleFunRefCommand } = require("../commands/utilities/fun-refs.js");
+const { handleSysadminCommand } = require("../commands/utilities/sysadmin-tools.js");
 const { handleVerificationStatus } = require("../commands/verification/status.js");
 const { handleUserMessage } = require("../commands/verification/session.js");
 const { handleAdminRegistration } = require("../commands/owner/bot-admins.js");
@@ -131,9 +138,16 @@ async function handlePrivateMessage(sock, msg) {
   if (await handleQuickUtilityCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
   if (await handleAudioEffectCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
   if (await handleImageFilterAndViralStickerCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handlePhotoMemeCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handleVideoEffectCommand(sock, remoteJid, trimmed, msg)) return;
   if (await handleFunCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handleEconomyCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
   if (await handleDevToolCommand(sock, remoteJid, trimmed, msg)) return;
+  if (await handleTextCipherCommand(sock, remoteJid, trimmed, msg)) return;
+  if (await handleScienceMathCommand(sock, remoteJid, trimmed)) return;
   if (await handlePublicInfoCommand(sock, remoteJid, trimmed)) return;
+  if (await handleFunRefCommand(sock, remoteJid, trimmed)) return;
+  if (await handleSysadminCommand(sock, remoteJid, trimmed, msg)) return;
 
   if (/^\.compress(?:\s|$)/i.test(trimmed)) {
     await handleCompressCommand(sock, remoteJid, jidFromNumber(senderNumber), msg);

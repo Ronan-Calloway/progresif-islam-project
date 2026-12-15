@@ -114,12 +114,30 @@ async function handleSocialMediaDownloadCommand(sock, chatJid, senderJid, text, 
         fileName: `${downloaded.title}.mp3`,
         ptt: false,
       });
-    } else {
+    } else if (downloaded.sendAsDocument) {
+      const sizeMb = (downloaded.size / (1024 * 1024)).toFixed(1);
       await sock.sendMessage(chatJid, {
-        video: { url: downloaded.filePath },
+        document: { url: downloaded.filePath },
         mimetype: "video/mp4",
-        caption: `🎬 ${downloaded.title}`,
+        fileName: `${downloaded.title}.mp4`,
+        caption: `🎬 ${downloaded.title} (${sizeMb} MB — dikirim sebagai dokumen agar lolos batas ukuran WhatsApp)`,
       });
+    } else {
+      try {
+        await sock.sendMessage(chatJid, {
+          video: { url: downloaded.filePath },
+          mimetype: "video/mp4",
+          caption: `🎬 ${downloaded.title}`,
+        });
+      } catch {
+        const sizeMb = ((downloaded.size || 0) / (1024 * 1024)).toFixed(1);
+        await sock.sendMessage(chatJid, {
+          document: { url: downloaded.filePath },
+          mimetype: "video/mp4",
+          fileName: `${downloaded.title}.mp4`,
+          caption: `🎬 ${downloaded.title} (${sizeMb} MB — dikirim sebagai dokumen)`,
+        });
+      }
     }
   } catch (error) {
     console.error(`[MEDIA] Gagal memproses .${commandName} dari ${number}:`, error?.message || error);

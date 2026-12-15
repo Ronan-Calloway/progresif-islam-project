@@ -52,6 +52,14 @@ const { handleDevToolCommand } = require("../commands/utilities/dev-tools.js");
 const { handlePublicInfoCommand } = require("../commands/utilities/public-info.js");
 const { handleQuickUtilityCommand } = require("../commands/utilities/quick-tools.js");
 const { handleFunCommand } = require("../commands/community/fun.js");
+const { handleEconomyCommand } = require("../commands/economy/rpg.js");
+const { handlePhotoMemeCommand } = require("../commands/utilities/photo-memes.js");
+const { handleVideoEffectCommand } = require("../commands/utilities/video-effects.js");
+const { handleInteractiveGroupGame } = require("../commands/games/interactive-games.js");
+const { handleTextCipherCommand } = require("../commands/utilities/text-ciphers.js");
+const { handleScienceMathCommand } = require("../commands/utilities/science-math.js");
+const { handleFunRefCommand } = require("../commands/utilities/fun-refs.js");
+const { handleSysadminCommand } = require("../commands/utilities/sysadmin-tools.js");
 const { handleTicTacToeCommand } = require("../commands/games/tictactoe.js");
 const {
   handleActiveGameMessage,
@@ -78,6 +86,9 @@ const { getModerationReason, moderateMatchedMessage } = require("../commands/mod
 const DRY_RUN_MEMBER_COMMANDS = [
   ".tebakangka", ".tebakkata", ".tebak", ".jawabkata", ".jawab",
   ".susunkata", ".caklontong", ".tebakemoji", ".tebakbendera", ".mathrace", ".ttt", ".tictactoe", ".move",
+  ".tebaklagu", ".tebakkimia", ".tebakibukota", ".tebaksejarah", ".siapakahaku", ".asahotak", ".tekateki",
+  ".family100", ".hangman", ".huruf", ".wordle", ".bom",
+  ".daily", ".weekly", ".kerja", ".mancing", ".nambang", ".berburu", ".saldo", ".transfer", ".nabung", ".tarik", ".shop", ".beli", ".tas", ".slot", ".gacha", ".topkaya",
   ".skor", ".topskor", ".profil", ".poll", ".vote",
   ".hasilpoll", ".tutupoll", ".note", ".listnote", ".addnote", ".delnote",
   ".jurnal", ".mp3", ".mp4", ".dl", ".tiktok", ".tt", ".ig", ".instagram", ".fb", ".facebook", ".x", ".twitter", ".yt", ".ytmp3", ".ytmp4",
@@ -172,10 +183,18 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
   if (await handleQuickUtilityCommand(sock, groupJid, senderJid, trimmed, message)) return;
   if (await handleAudioEffectCommand(sock, groupJid, senderJid, trimmed, message)) return;
   if (await handleImageFilterAndViralStickerCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handlePhotoMemeCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleVideoEffectCommand(sock, groupJid, trimmed, message)) return;
   if (await handleFunCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleEconomyCommand(sock, groupJid, senderJid, trimmed, message)) return;
   if (await handleDevToolCommand(sock, groupJid, trimmed, message)) return;
+  if (await handleTextCipherCommand(sock, groupJid, trimmed, message)) return;
+  if (await handleScienceMathCommand(sock, groupJid, trimmed)) return;
   if (await handlePublicInfoCommand(sock, groupJid, trimmed)) return;
+  if (await handleFunRefCommand(sock, groupJid, trimmed)) return;
+  if (await handleSysadminCommand(sock, groupJid, trimmed, message)) return;
   if (await handleTicTacToeCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleInteractiveGroupGame(sock, groupJid, senderJid, trimmed)) return;
 
   if (/^\.compress(?:\s|$)/i.test(trimmed)) {
     await handleCompressCommand(sock, groupJid, senderJid, message);
@@ -357,7 +376,10 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     return;
   }
 
-  if ([".tebakangka", ".tebakkata", ".susunkata", ".caklontong", ".tebakemoji", ".tebakbendera", ".mathrace"].includes(command)) {
+  if ([
+    ".tebakangka", ".tebakkata", ".susunkata", ".caklontong", ".tebakemoji", ".tebakbendera", ".mathrace",
+    ".tebaklagu", ".tebakkimia", ".tebakibukota", ".tebaksejarah", ".siapakahaku", ".asahotak", ".tekateki",
+  ].includes(command)) {
     await handleStartGameCommand(sock, groupJid, command);
     return;
   }

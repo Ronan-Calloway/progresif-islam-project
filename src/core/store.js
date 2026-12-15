@@ -53,6 +53,7 @@ function defaultData() {
     groupNotes: {},
     groupAfk: {},
     reminders: [],
+    economy: {},
   };
 }
 
@@ -450,6 +451,38 @@ module.exports = {
     return data.reminders
       .filter((item) => item.chatJid === chatJid)
       .sort((a, b) => Number(a.dueAt) - Number(b.dueAt));
+  },
+
+  // ---- ekonomi & RPG mini ----
+  getEconomyProfile(number) {
+    if (!data.economy) data.economy = {};
+    const key = String(number);
+    if (!data.economy[key]) {
+      data.economy[key] = {
+        wallet: 100,
+        bank: 0,
+        items: {},
+        cooldowns: {},
+      };
+    }
+    return data.economy[key];
+  },
+  saveEconomyProfile(number, profile) {
+    if (!data.economy) data.economy = {};
+    data.economy[String(number)] = profile;
+    saveData();
+    return profile;
+  },
+  listTopEconomy(limit = 10) {
+    return Object.entries(data.economy || {})
+      .map(([number, profile]) => ({
+        number,
+        wallet: Number(profile.wallet || 0),
+        bank: Number(profile.bank || 0),
+        total: Number(profile.wallet || 0) + Number(profile.bank || 0),
+      }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, limit);
   },
 };
 

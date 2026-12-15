@@ -121,7 +121,9 @@ async function downloadSocialMedia(inputUrl, { format = "mp4", platform = null, 
   const isAudio = format === "mp3";
   const outputDir = path.resolve(isAudio ? config.MP3_OUTPUT_DIR : (config.MEDIA_OUTPUT_DIR || "./tmp/media"));
   await fs.mkdir(outputDir, { recursive: true });
-  const timeout = Math.max(10_000, Number(config.MP3_DOWNLOAD_TIMEOUT_MS) || 120_000);
+  const timeout = isAudio
+    ? Math.max(10_000, Number(config.MP3_DOWNLOAD_TIMEOUT_MS) || 120_000)
+    : Math.max(10_000, Number(config.MP4_DOWNLOAD_TIMEOUT_MS) || 300_000);
 
   let metadata;
   try {
@@ -162,7 +164,7 @@ async function downloadSocialMedia(inputUrl, { format = "mp4", platform = null, 
       }, { timeout });
     } else {
       await ytDlpImpl(normalizedUrl, {
-        format: "bv*[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+        format: "bv*[height<=720][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
         mergeOutputFormat: "mp4",
         ffmpegLocation: ffmpegPath,
         output: outputTemplate,
@@ -185,18 +187,20 @@ async function downloadSocialMedia(inputUrl, { format = "mp4", platform = null, 
   const stat = await fs.stat(expectedFilePath);
   const maxSize = isAudio
     ? Number(config.MP3_MAX_FILE_SIZE_BYTES)
-    : Number(config.MP4_MAX_FILE_SIZE_BYTES || 25 * 1024 * 1024);
+    : Number(config.MP4_MAX_FILE_SIZE_BYTES || 1536 * 1024 * 1024);
   if (stat.size > maxSize) {
     await removeDownloadedFile(expectedFilePath);
-    throw new Error(`Ukuran file ${format.toUpperCase()} terlalu besar untuk dikirim melalui WhatsApp.`);
+    throw new Error(`Ukuran file ${format.toUpperCase()} melebihi batas maksimal server (${Math.round(maxSize / (1024 * 1024))} MB).`);
   }
 
+  const inlineLimit = Number(config.MP4_VIDEO_INLINE_MAX_BYTES || 50 * 1024 * 1024);
   return {
     filePath: expectedFilePath,
     format,
     title: safeFilename(metadata?.title, isAudio ? "audio" : "video"),
     duration,
     size: stat.size,
+    sendAsDocument: !isAudio && stat.size > inlineLimit,
   };
 }
 
