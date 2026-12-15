@@ -16,10 +16,14 @@ const { handleServerInfoCommand } = require("../commands/info/serverinfo.js");
 const { handleImageCommand } = require("../commands/ai/image.js");
 const { handleImageToSkinCommand } = require("../commands/ai/image-to-skin.js");
 const { handleDeprecatedAiCommand, handleMathAiChat } = require("../commands/ai/mathai.js");
-const { handleProviderAiChat } = require("../commands/ai/providers.js");
+const { handleProviderAiChat, handleResetAiCommand } = require("../commands/ai/providers.js");
 const { handleJournalSearch } = require("../commands/utilities/journal.js");
 const { handleMp3Command } = require("../commands/utilities/mp3.js");
-const { handleStickerCommand } = require("../commands/utilities/sticker.js");
+const { handleOcrCommand } = require("../commands/utilities/ocr.js");
+const { handleKbbiCommand, handleWikiCommand } = require("../commands/utilities/reference.js");
+const { handleQuranCommand, handleSholatCommand } = require("../commands/utilities/islamic.js");
+const { handleAudioStickerCommand, handleStickerCommand } = require("../commands/utilities/sticker.js");
+const { handleTranscribeCommand } = require("../commands/utilities/transcribe.js");
 const { handleTranslateCommand } = require("../commands/utilities/translate.js");
 const {
   handleActiveGameMessage,
@@ -38,13 +42,14 @@ const {
   startGroupPoll,
 } = require("../commands/polls/poll.js");
 const { handlePrivateGroupFeedback } = require("../commands/community/feedback.js");
+const { handleGroupNoteCommand } = require("../commands/community/notes.js");
 const { handleGroupModerationCommand } = require("../commands/moderation/actions.js");
 const { getModerationReason, moderateMatchedMessage } = require("../commands/moderation/auto-moderation.js");
 
 const DRY_RUN_MEMBER_COMMANDS = [
   ".tebakangka", ".tebakkata", ".tebak", ".jawabkata",
   ".skor", ".topskor", ".profil", ".poll", ".vote",
-  ".hasilpoll", ".tutupoll",
+  ".hasilpoll", ".tutupoll", ".note", ".listnote", ".addnote", ".delnote",
   ".jurnal", ".mp3",
 ];
 
@@ -59,8 +64,9 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     return;
   }
 
-  if (command === ".menu") {
-    await sendMenu(sock, groupJid);
+  const menuMatch = trimmed.match(/^\.menu(?:\s+(\S+))?$/i);
+  if (menuMatch) {
+    await sendMenu(sock, groupJid, menuMatch[1] || "");
     return;
   }
 
@@ -69,8 +75,20 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     return;
   }
 
-  if (/^\.sticker(?:\s|$)/i.test(trimmed)) {
+  if (/^\.(stickeraudio|saudio|stikeraudio)(?:\s|$)/i.test(trimmed)) {
+    await handleAudioStickerCommand(sock, groupJid, senderJid, message);
+    return;
+  }
+
+  if (/^\.(sticker|s)(?:\s|$)/i.test(trimmed)) {
     await handleStickerCommand(sock, groupJid, message);
+    return;
+  }
+
+  if (/^\.(daftaradmin|registeradmin)(?:\s|$)/i.test(trimmed)) {
+    await sock.sendMessage(groupJid, {
+      text: "Pendaftaran Admin Bot dilakukan melalui pesan pribadi (DM) bot: ketik *.daftaradmin [alasan]*.",
+    });
     return;
   }
 
@@ -103,6 +121,36 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     return;
   }
 
+  if (/^\.(stt|transcribe)(?:\s|$)/i.test(trimmed)) {
+    await handleTranscribeCommand(sock, groupJid, senderJid, trimmed, message);
+    return;
+  }
+
+  if (/^\.ocr(?:\s|$)/i.test(trimmed)) {
+    await handleOcrCommand(sock, groupJid, senderJid, trimmed, message);
+    return;
+  }
+
+  if (/^\.wiki(?:\s|$)/i.test(trimmed)) {
+    await handleWikiCommand(sock, groupJid, senderJid, trimmed);
+    return;
+  }
+
+  if (/^\.kbbi(?:\s|$)/i.test(trimmed)) {
+    await handleKbbiCommand(sock, groupJid, senderJid, trimmed);
+    return;
+  }
+
+  if (/^\.quran(?:\s|$)/i.test(trimmed)) {
+    await handleQuranCommand(sock, groupJid, senderJid, trimmed);
+    return;
+  }
+
+  if (/^\.sholat(?:\s|$)/i.test(trimmed)) {
+    await handleSholatCommand(sock, groupJid, senderJid, trimmed);
+    return;
+  }
+
   if (/^\.image(?:\s|$)/i.test(trimmed)) {
     await handleImageCommand(sock, groupJid, senderJid, trimmed);
     return;
@@ -114,17 +162,23 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
   }
 
   if (/^\.mathai(?:\s|$)/i.test(trimmed)) {
-    await handleMathAiChat(sock, groupJid, senderJid, trimmed, { isOwner: senderIsOwner });
+    await handleMathAiChat(sock, groupJid, senderJid, trimmed, { isOwner: senderIsOwner, message });
+    return;
+  }
+
+  if (/^\.resetai(?:\s|$)/i.test(trimmed)) {
+    await handleResetAiCommand(sock, groupJid);
     return;
   }
 
   if (/^\.(groq|gemini|openrouter|soshumai|cerebras)(?:\s|$)/i.test(trimmed)) {
-    await handleProviderAiChat(sock, groupJid, senderJid, trimmed);
+    await handleProviderAiChat(sock, groupJid, senderJid, trimmed, { message });
     return;
   }
 
-  if (/^\.translate(?:\s|$)/i.test(trimmed)) {
-    await handleTranslateCommand(sock, groupJid, senderJid, trimmed);
+  if (/^\.(translate|tr)(?:\s|$)/i.test(trimmed)) {
+    const normalizedText = trimmed.replace(/^\.tr(?=\s|$)/i, ".translate");
+    await handleTranslateCommand(sock, groupJid, senderJid, normalizedText);
     return;
   }
 
@@ -135,6 +189,10 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
 
   if (cfg.DRY_RUN && DRY_RUN_MEMBER_COMMANDS.some((name) => command === name || command.startsWith(`${name} `))) {
     console.log(`[SIMULASI] Command grup="${group.name}": ${command.split(/\s+/)[0]}`);
+    return;
+  }
+
+  if (await handleGroupNoteCommand(sock, group, senderJid, trimmed, message)) {
     return;
   }
 
@@ -194,4 +252,3 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
 module.exports = {
   handleGroupMessage,
 };
-

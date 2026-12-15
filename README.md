@@ -171,10 +171,22 @@ sendiri melalui perangkat tertaut.
 | `.cancel <id>` | Menghapus sesi lokal. Status permintaan di WhatsApp tidak berubah. |
 | `.approve <id>` | Menyetujui permintaan bergabung. |
 | `.reject <id>` | Menolak permintaan bergabung. |
+| `.pendingadmin` | Menampilkan pengajuan pendaftaran Admin Bot beserta tombol persetujuan. |
+| `.approveadmin <id>` / `.rejectadmin <id>` | Menyetujui atau menolak pengajuan Admin Bot (khusus Owner). |
+| `.listadmin` / `.deladmin <nomor>` | Melihat atau mencabut akses Admin Bot (khusus Owner). |
 | `.ollama status` | Menampilkan status layanan dan model Ollama. |
 | `.ollama on` / `.ollama off` | Mengaktifkan atau menonaktifkan penilaian moderasi AI. |
 | `.ollama reset` | Mengatur ulang status pengelolaan moderasi Ollama. |
 | `.ollama test` | Menguji klasifikasi moderasi melalui Ollama. |
+
+### Peran Admin Bot (Terbatas)
+
+Pengguna dapat mendaftar menjadi Admin Bot lewat DM dengan `.daftaradmin [alasan]`.
+Owner menerima notifikasi dengan tombol interaktif untuk menyetujui atau menolak.
+Admin Bot hanya memiliki akses pengelolaan grup terdaftar, verifikasi calon anggota,
+dan moderasi grup, serta tidak dapat menjalankan perintah khusus Owner (`.broadcast`,
+`.ollama`, `.pause`/`.resume`, atau pengelolaan Admin Bot). Ketik `.adminmenu` di DM
+untuk daftar lengkap perintah Admin Bot.
 
 ## Perintah Grup
 
@@ -195,16 +207,26 @@ perintah khusus pemilik.
 | `.tutupoll` | Menutup jajak pendapat jika pengguna berwenang. |
 | `.profil` | Menampilkan skor dan peringkat pengguna. |
 | `.jurnal <topik>` | Mencari metadata artikel jurnal melalui Crossref. |
-| `.mathai <soal>` | Menyelesaikan soal matematika menggunakan DeepScaleR lokal melalui Ollama. |
+| `.wiki <topik>` | Mencari ringkasan artikel Wikipedia (`en:<topik>` untuk bahasa Inggris). |
+| `.kbbi <kata>` | Mencari arti kata di KBBI (dengan fallback Wiktionary Indonesia). |
+| `.quran <surah:ayat>` | Menampilkan teks Arab, transliterasi, dan terjemahan ayat Al-Quran. |
+| `.sholat <kota>` | Menampilkan jadwal sholat harian berdasarkan kota. |
+| `.note <judul>` / `.listnote` | Membaca dan melihat daftar catatan grup. |
+| `.addnote <judul> \| <isi>` / `.delnote <judul>` | Menambah atau menghapus catatan grup (admin/owner). |
+| `.mathai <soal / foto>` | Menyelesaikan soal matematika (teks atau foto soal) lalu merender gambar PNG. |
+| `.ocr [instruksi]` | Membaca/mengekstrak teks dari gambar yang dikirim atau dibalas. |
+| `.stt [kode-bahasa]` | Mentranskripsikan voice note / audio menjadi teks via Groq Whisper. |
 | `.image <deskripsi>` | Membuat gambar dari prompt menggunakan Cloudflare Workers AI. Memerlukan `CLOUDFLARE_ACCOUNT_ID` dan `CLOUDFLARE_API_TOKEN` di `.env`. |
-| `.groq <pertanyaan>` | Mengirim pertanyaan ke Groq. Memerlukan `GROQ_API_KEY` di `.env`. |
-| `.gemini <pertanyaan>` | Mengirim pertanyaan ke Gemini. Memerlukan `GEMINI_API_KEY` di `.env`. |
-| `.openrouter <pertanyaan>` | Mengirim pertanyaan ke OpenRouter. Memerlukan `OPENROUTER_API_KEY` di `.env`. |
-| `.soshumai <pertanyaan>` | Menjawab pertanyaan sosial-humaniora melalui model Nemotron di OpenRouter. Menggunakan `OPENROUTER_API_KEY` yang sama; model dapat diatur lewat `OPENROUTER_SOSHUM_MODEL`. |
-| `.cerebras <pertanyaan>` | Mengirim pertanyaan ke Cerebras. Memerlukan `CEREBRAS_API_KEY` di `.env`. |
+| `.imagetoskin` | Mengubah gambar karakter menjadi skin Minecraft 64x64. |
+| `.groq <pertanyaan>` | Mengirim pertanyaan ke Groq (mendukung memori konteks percakapan, `.resetai` untuk reset). |
+| `.gemini <pertanyaan>` | Mengirim pertanyaan ke Gemini (mendukung memori konteks percakapan). |
+| `.openrouter <pertanyaan>` | Mengirim pertanyaan ke OpenRouter (mendukung memori konteks percakapan). |
+| `.soshumai <pertanyaan>` | Menjawab pertanyaan sosial-humaniora melalui model Nemotron di OpenRouter. |
+| `.cerebras <pertanyaan>` | Mengirim pertanyaan ke Cerebras (mendukung memori konteks percakapan). |
 | `.mp3 <link YouTube>` | Mengunduh audio dari video YouTube dan mengirimkannya sebagai MP3. Dapat digunakan semua pengguna di DM atau grup terdaftar. |
-| `.sticker` | Mengubah gambar atau GIF menjadi sticker. Kirim gambar/GIF dengan caption `.sticker`, atau balas gambar/GIF dengan command ini. |
-| `.translate <kode-bahasa> <teks>` | Menerjemahkan teks, misalnya `.translate en Selamat pagi`. Tersedia di DM atau grup terdaftar. |
+| `.sticker` / `.s` | Mengubah gambar atau GIF menjadi sticker. |
+| `.stickeraudio` / `.saudio` | Mengubah video bersuara menjadi stiker bersuara (format GIF tidak diterima). |
+| `.translate <kode-bahasa> <teks>` / `.tr` | Menerjemahkan teks, misalnya `.translate en Selamat pagi`. Tersedia di DM atau grup terdaftar. |
 | `.saran <isi>` | Mengirim saran secara pribadi kepada pemilik bot. |
 | `.lapor @anggota [alasan]` | Mengirim laporan secara pribadi kepada pemilik bot. |
 

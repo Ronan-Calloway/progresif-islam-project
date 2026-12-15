@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 
+const { generateWAMessageFromContent, proto } = require("@whiskeysockets/baileys");
 const cfg = require("../../config.js");
 const store = require("./store.js");
 const state = require("./state.js");
@@ -77,13 +78,48 @@ async function privateSenderNumber(sock, remoteJid, remoteJidAlt) {
   return numberFromJid(senderJid);
 }
 
+function unwrapMessageContent(message) {
+  let current = message;
+  while (current) {
+    const wrapped = current.ephemeralMessage?.message ||
+      current.viewOnceMessage?.message ||
+      current.viewOnceMessageV2?.message ||
+      current.viewOnceMessageV2Extension?.message ||
+      current.documentWithCaptionMessage?.message;
+    if (!wrapped) break;
+    current = wrapped;
+  }
+  return current;
+}
+
+function extractInteractiveReplyText(m) {
+  const paramsJson = m?.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
+  if (typeof paramsJson === "string" && paramsJson.trim()) {
+    try {
+      const parsed = JSON.parse(paramsJson);
+      if (typeof parsed?.id === "string" && parsed.id.trim()) return parsed.id;
+    } catch {
+      // Abaikan JSON tidak valid dan fallback ke body/displayText lain.
+    }
+  }
+  return m?.interactiveResponseMessage?.body?.text ||
+    m?.buttonsResponseMessage?.selectedButtonId ||
+    m?.buttonsResponseMessage?.selectedDisplayText ||
+    m?.templateButtonReplyMessage?.selectedId ||
+    m?.templateButtonReplyMessage?.selectedDisplayText ||
+    m?.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    null;
+}
+
 function extractText(msg) {
-  const m = msg.message;
+  const m = unwrapMessageContent(msg?.message);
+  if (!m) return null;
   return m.conversation ||
     m.extendedTextMessage?.text ||
     m.imageMessage?.caption ||
     m.videoMessage?.caption ||
     m.documentMessage?.caption ||
+    extractInteractiveReplyText(m) ||
     null;
 }
 
@@ -94,6 +130,21 @@ function isConfiguredOwnerJid(...jids) {
     const num = numberFromJid(jid);
     return Boolean(num && num === ownerNum);
   });
+}
+
+function isRegisteredBotAdminNumber(...jids) {
+  return jids.some((jid) => {
+    const num = numberFromJid(jid);
+    return Boolean(num && store.isBotAdmin(num));
+  });
+}
+
+async function isBotAdminJid(sock, ...jids) {
+  const valid = jids.map(canonicalJid).filter(Boolean);
+  if (valid.length === 0) return false;
+  if (isRegisteredBotAdminNumber(...valid)) return true;
+  const resolved = await resolveJidAliases(sock, valid);
+  return isRegisteredBotAdminNumber(...resolved);
 }
 
 function extractSenderJids(senderJid, message) {
@@ -241,6 +292,106 @@ async function resolveGroupParticipant(sock, metadata, candidateJids) {
   return { participant: null, resolvedJids: resolvedCandidates };
 }
 
+function trackBotMessageId(id) {
+  if (!id) return;
+  state.botGeneratedMessageIds.add(id);
+  if (state.botGeneratedMessageIds.size > 1000) {
+    state.botGeneratedMessageIds.delete(state.botGeneratedMessageIds.values().next().value);
+  }
+}
+
+function formatInteractiveFallbackText({ title, body, footer, buttons }) {
+  const lines = [];
+  if (title) lines.push(`*${title}*`);
+  if (body) lines.push(body);
+  if (Array.isArray(buttons) && buttons.length) {
+    lines.push("");
+    for (const button of buttons) {
+      lines.push(`• ${button.text}: \`${button.id}\``);
+    }
+  }
+  if (footer) lines.push(`\n_${footer}_`);
+  return lines.join("\n").trim();
+}
+
+async function sendInteractiveButtons(sock, jid, { title = "", body = "", footer = "", buttons = [] }) {
+  const fallbackText = formatInteractiveFallbackText({ title, body, footer, buttons });
+  if (cfg.DRY_RUN) {
+    console.log(`[SIMULASI] Tidak mengirim interactive buttons ke ${jid}.`);
+    return { key: { id: "DRY_RUN", remoteJid: jid } };
+  }
+
+  if (typeof sock?.relayMessage === "function" && proto?.Message?.InteractiveMessage) {
+    try {
+      const nativeButtons = buttons.map((btn) => ({
+        name: "quick_reply",
+        buttonParamsJson: JSON.stringify({
+          display_text: String(btn.text || btn.id || "Pilih").slice(0, 40),
+          id: String(btn.id || btn.text || ""),
+        }),
+      }));
+
+      const interactiveMessage = proto.Message.InteractiveMessage.create({
+        header: proto.Message.InteractiveMessage.Header.create({
+          title: title || undefined,
+          hasMediaAttachment: false,
+        }),
+        body: proto.Message.InteractiveMessage.Body.create({
+          text: body || "Pilih aksi:",
+        }),
+        footer: footer
+          ? proto.Message.InteractiveMessage.Footer.create({ text: footer })
+          : undefined,
+        nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+          buttons: nativeButtons,
+        }),
+      });
+
+      const waMsg = generateWAMessageFromContent(
+        jid,
+        {
+          viewOnceMessage: {
+            message: {
+              messageContextInfo: {
+                deviceListMetadata: {},
+                deviceListMetadataVersion: 2,
+              },
+              interactiveMessage,
+            },
+          },
+        },
+        { userJid: sock.user?.id || jid }
+      );
+
+      trackBotMessageId(waMsg.key?.id);
+      await sock.relayMessage(jid, waMsg.message, {
+        messageId: waMsg.key.id,
+        additionalNodes: [
+          {
+            tag: "biz",
+            attrs: {},
+            content: [
+              {
+                tag: "interactive",
+                attrs: { type: "native_flow", v: "1" },
+                content: [{ tag: "native_flow", attrs: { v: "9", name: "quick_reply" } }],
+              },
+            ],
+          },
+        ],
+      });
+      return waMsg;
+    } catch (error) {
+      console.warn(
+        `[WA] Gagal mengirim interactive buttons ke ${jid}, fallback ke pesan teks:`,
+        error?.message || "error tidak diketahui"
+      );
+    }
+  }
+
+  return sock.sendMessage(jid, { text: fallbackText });
+}
+
 function installMessageGuard(sock) {
   const sendMessage = sock.sendMessage.bind(sock);
   sock.sendMessage = async (jid, content, options) => {
@@ -253,12 +404,7 @@ function installMessageGuard(sock) {
 
     try {
       const result = await sendMessage(jid, content, options);
-      if (result?.key?.id) {
-        state.botGeneratedMessageIds.add(result.key.id);
-        if (state.botGeneratedMessageIds.size > 1000) {
-          state.botGeneratedMessageIds.delete(state.botGeneratedMessageIds.values().next().value);
-        }
-      }
+      trackBotMessageId(result?.key?.id);
       console.log(
         `[WA] Baileys menerima permintaan kirim ${messageType} ke ${jid}` +
           `${result?.key?.id ? ` (id ${result.key.id})` : ""}; status terkirim belum dikonfirmasi.`
@@ -328,10 +474,12 @@ module.exports = {
   extractText,
   findGroupParticipant,
   installMessageGuard,
+  isBotAdminJid,
   isBotSelfChat,
   isConfiguredOwnerJid,
   isGroupAdmin,
   isParticipantAdmin,
+  isRegisteredBotAdminNumber,
   jidFromNumber,
   numberFromJid,
   ownerTargetJid,
@@ -341,7 +489,10 @@ module.exports = {
   resolveGroupParticipant,
   resolveGroupParticipantJid,
   resolveJidAliases,
+  sendInteractiveButtons,
   shouldIgnorePrivateMessage,
+  trackBotMessageId,
+  unwrapMessageContent,
   wasBotGeneratedMessage,
 };
 

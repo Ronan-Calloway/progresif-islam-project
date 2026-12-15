@@ -9,6 +9,8 @@
  */
 
 const { removeReasoningBlock } = require("./ollama.js");
+const { downloadInputImage, getImageToSkinSource, prepareProxyInputImage } = require("./image-to-skin.js");
+const { requestVisionCompletion } = require("./ocr.js");
 
 const MATH_CLOUD_SYSTEM_PROMPT =
   "Kamu adalah asisten matematika Ronan Calloway Bot. Selesaikan soal dengan teliti, " +
@@ -99,8 +101,41 @@ async function generateCloudMathResponse(prompt, config, fetchImpl = globalThis.
   return answer.slice(0, maxResponseChars);
 }
 
+async function generateCloudMathFromImage(message, prompt, config, deps = {}) {
+  const source = getImageToSkinSource(message);
+  if (!source) {
+    throw new Error("Gambar soal matematika tidak ditemukan.");
+  }
+  const inputBuffer = await downloadInputImage(source, deps.downloadMediaMessage);
+  const prepared = await prepareProxyInputImage(inputBuffer);
+  const userText = String(prompt || "").trim()
+    ? `Baca soal matematika pada gambar ini dan selesaikan dengan instruksi tambahan: ${String(prompt).trim()}`
+    : "Baca seluruh soal matematika pada gambar ini dengan teliti, lalu selesaikan langkah demi langkah beserta jawaban akhirnya.";
+
+  const raw = await requestVisionCompletion(
+    {
+      systemPrompt: MATH_CLOUD_SYSTEM_PROMPT,
+      userText,
+      imageBuffer: prepared.buffer,
+      mimetype: prepared.mimetype,
+    },
+    {
+      model: String(config.MATH_AI_VISION_MODEL || config.IMAGE_SKIN_MODEL || "gpt-6-astra").trim(),
+      timeoutMs: config.MATH_AI_TIMEOUT_MS || 180_000,
+      config,
+      fetchImpl: deps.fetchImpl,
+    }
+  );
+  const answer = removeReasoningBlock(raw);
+  if (!answer) {
+    throw new Error("Vision AI tidak mengembalikan solusi matematika yang dapat ditampilkan.");
+  }
+  return answer.slice(0, config.OLLAMA_MATHAI_MAX_RESPONSE_CHARS || 16000);
+}
+
 module.exports = {
   MATH_CLOUD_SYSTEM_PROMPT,
+  generateCloudMathFromImage,
   generateCloudMathResponse,
   getLocalDateKey,
   sanitizeMathErrorMessage,

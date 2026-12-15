@@ -47,6 +47,10 @@ function defaultData() {
     groupPollCooldowns: {},
     monitoringPaused: false,
     ollamaModerationEnabled: null,
+    botAdmins: {},
+    adminRequests: {},
+    nextAdminRequestId: 1,
+    groupNotes: {},
   };
 }
 
@@ -327,6 +331,79 @@ module.exports = {
   clearSeenRequest(key) {
     delete data.seenRequests[key];
     saveData();
+  },
+
+  // ---- bot admin & pendaftaran admin ----
+  isBotAdmin(number) {
+    if (!number) return false;
+    return Boolean(data.botAdmins?.[String(number)]);
+  },
+  getBotAdmin(number) {
+    return data.botAdmins?.[String(number)] || null;
+  },
+  addBotAdmin(number, record) {
+    if (!data.botAdmins) data.botAdmins = {};
+    data.botAdmins[String(number)] = record;
+    saveData();
+  },
+  removeBotAdmin(number) {
+    if (!data.botAdmins?.[String(number)]) return false;
+    delete data.botAdmins[String(number)];
+    saveData();
+    return true;
+  },
+  listBotAdmins() {
+    return Object.values(data.botAdmins || {})
+      .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+  },
+  nextAdminRequestId() {
+    if (!Number.isInteger(data.nextAdminRequestId) || data.nextAdminRequestId < 1) {
+      data.nextAdminRequestId = 1;
+    }
+    const id = data.nextAdminRequestId;
+    data.nextAdminRequestId += 1;
+    saveData();
+    return id;
+  },
+  setAdminRequest(id, request) {
+    if (!data.adminRequests) data.adminRequests = {};
+    data.adminRequests[id] = request;
+    saveData();
+  },
+  getAdminRequest(id) {
+    return data.adminRequests?.[id] || null;
+  },
+  listPendingAdminRequests() {
+    return Object.values(data.adminRequests || {})
+      .filter((req) => req.status === "pending")
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  },
+  getPendingAdminRequestByNumber(number) {
+    return Object.values(data.adminRequests || {})
+      .find((req) => req.status === "pending" && req.number === String(number)) || null;
+  },
+
+  // ---- catatan grup (.note / .addnote / .delnote / .listnote) ----
+  getGroupNote(groupJid, key) {
+    return data.groupNotes?.[groupJid]?.[key] || null;
+  },
+  setGroupNote(groupJid, key, note) {
+    if (!data.groupNotes) data.groupNotes = {};
+    if (!data.groupNotes[groupJid]) data.groupNotes[groupJid] = {};
+    data.groupNotes[groupJid][key] = note;
+    saveData();
+  },
+  deleteGroupNote(groupJid, key) {
+    const notes = data.groupNotes?.[groupJid];
+    if (!notes || !notes[key]) return false;
+    delete notes[key];
+    saveData();
+    return true;
+  },
+  listGroupNotes(groupJid) {
+    return Object.entries(data.groupNotes?.[groupJid] || {})
+      .map(([key, note]) => ({ key, ...note }))
+      .sort((a, b) => a.title.localeCompare(b.title));
   },
 };
 

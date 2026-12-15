@@ -12,7 +12,9 @@ const cfg = require("../../../config.js");
 const store = require("../../core/store.js");
 const state = require("../../core/state.js");
 const { isConfiguredOwnerJid, numberFromJid } = require("../../core/whatsapp.js");
+const { getImageToSkinSource } = require("../../services/image-to-skin.js");
 const {
+  generateCloudMathFromImage,
   generateCloudMathResponse,
   getLocalDateKey,
   sanitizeMathErrorMessage,
@@ -25,8 +27,11 @@ async function handleDeprecatedAiCommand(sock, chatJid) {
 
 async function handleMathAiChat(sock, chatJid, senderJid, text, options = {}) {
   const prompt = text.replace(/^\.mathai\b/i, "").trim();
-  if (!prompt) {
-    await sock.sendMessage(chatJid, { text: "Format: .mathai <soal matematika>" });
+  const hasImage = Boolean(options.message && getImageToSkinSource(options.message));
+  if (!prompt && !hasImage) {
+    await sock.sendMessage(chatJid, {
+      text: "Format: .mathai <soal matematika> (atau kirim/balas foto soal dengan .mathai)",
+    });
     return;
   }
   if (!cfg.OLLAMA_CHAT_ENABLED) {
@@ -45,7 +50,8 @@ async function handleMathAiChat(sock, chatJid, senderJid, text, options = {}) {
   }
 
   const apiKey = String(cfg.MATH_AI_PROXY_API_KEY || cfg.IMAGE_SKIN_PROXY_API_KEY || "").trim();
-  if (!apiKey) {
+  const hasVisionFallback = hasImage && Boolean(String(cfg.GEMINI_API_KEY || "").trim());
+  if (!apiKey && !hasVisionFallback) {
     await sock.sendMessage(chatJid, {
       text: "Provider cloud .mathai belum dikonfigurasi. Isi IMAGE_SKIN_PROXY_API_KEY (atau MATH_AI_PROXY_API_KEY) di file .env lalu mulai ulang bot.",
     });
@@ -84,8 +90,14 @@ async function handleMathAiChat(sock, chatJid, senderJid, text, options = {}) {
   if (!isOwner) store.incrementDailyCommandCount(chatJid, "mathai", dateKey);
   state.aiRequestInFlight = true;
   try {
-    await sock.sendMessage(chatJid, { text: "Sedang menyelesaikan soal dengan Cloud AI, mohon tunggu..." });
-    const answer = await generateCloudMathResponse(prompt, cfg, options.fetchImpl);
+    await sock.sendMessage(chatJid, {
+      text: hasImage
+        ? "Sedang membaca soal dari gambar & menyelesaikannya dengan Cloud AI, mohon tunggu..."
+        : "Sedang menyelesaikan soal dengan Cloud AI, mohon tunggu...",
+    });
+    const answer = hasImage
+      ? await generateCloudMathFromImage(options.message, prompt, cfg, options)
+      : await generateCloudMathResponse(prompt, cfg, options.fetchImpl);
     const images = renderMathSolution(answer);
     for (const [index, image] of images.entries()) {
       await sock.sendMessage(chatJid, {

@@ -39,11 +39,11 @@ async function handleMonitoringToggle(sock, pause) {
   await sock.sendMessage(ownerTargetJid(), { text: response });
 }
 
-async function handleBanListCommand(sock, arg) {
+async function handleBanListCommand(sock, arg, replyJid = ownerTargetJid()) {
   const groups = store.listGroups();
   const index = Number(arg);
   if (!index || index < 1 || index > groups.length) {
-    await sock.sendMessage(ownerTargetJid(), { text: "Format: .banlist <nomor .listgroup>" });
+    await sock.sendMessage(replyJid, { text: "Format: .banlist <nomor .listgroup>" });
     return;
   }
   const group = groups[index - 1];
@@ -53,7 +53,7 @@ async function handleBanListCommand(sock, arg) {
     : "Belum ada anggota yang diban di grup ini.";
   const response = `🚫 *Daftar ban: ${group.name}*\n${listing}`;
   console.log(`[BANLIST OWNER]\n${response}`);
-  await sock.sendMessage(ownerTargetJid(), { text: response });
+  await sock.sendMessage(replyJid, { text: response });
 }
 
 module.exports = {

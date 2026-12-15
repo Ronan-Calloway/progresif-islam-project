@@ -11,62 +11,94 @@
 const fs = require("fs/promises");
 const cfg = require("../../../config.js");
 
-const MENU_TEXT =
-  "🤖 *RONAN CALLOWAY BOT*\n" +
-  "_Asisten grup untuk verifikasi anggota, permainan ringan, dan obrolan yang tetap nyaman._\n" +
-  "━━━━━━━━━━━━━━━━━━\n\n" +
-  "ℹ️ *INFORMASI BOT*\n" +
-  "!about\n" +
-  ".serverinfo\n\n" +
-  "🎮 *PERMAINAN & INTERAKSI — ANGGOTA (grup terdaftar)*\n" +
-  ".tebakangka lalu .tebak <1-50>\n" +
-  ".tebakkata lalu .jawabkata <kata>\n" +
-  ".poll <pertanyaan> | opsi 1; opsi 2\n" +
-  ".vote <nomor> / .hasilpoll\n" +
-  ".tutupoll (pembuat/admin/owner)\n\n" +
-  "🧰 *UTILITAS & KOMUNITAS — ANGGOTA (DM/grup terdaftar)*\n" +
-  ".skor / .topskor\n" +
-  ".profil\n" +
-  ".jurnal <topik>\n" +
-  ".mp3 <link YouTube>\n" +
-  ".sticker (kirim/balas gambar atau GIF)\n" +
-  ".translate <kode-bahasa> <teks>\n" +
-  ".verifstatus (DM bot)\n" +
-  ".saran <isi saran>\n" +
-  ".lapor @anggota [alasan]\n\n" +
-  "🤖 *MENU AI*\n" +
-  ".mathai <soal> (Cloud AI DeepSeek V4.1 Flash, maks 5/hari per grup)\n" +
-  ".image <deskripsi> (generate gambar via Cloudflare Workers AI)\n" +
-  ".imagetoskin (kirim/balas gambar jadi skin Minecraft 64x64, maks 5/hari per grup)\n" +
-  ".groq <pertanyaan>\n" +
-  ".gemini <pertanyaan>\n" +
-  ".openrouter <pertanyaan>\n" +
-  ".soshumai <pertanyaan sosial-humaniora> (OpenRouter Nemotron)\n" +
-  ".cerebras <pertanyaan>\n\n" +
-  "🔐 *VERIFIKASI — KHUSUS OWNER (lewat DM bot)*\n" +
-  ".pending\n" +
-  ".approve <id>\n" +
-  ".reject <id>\n\n" +
-  "🗂️ *KELOLA GRUP — KHUSUS OWNER (lewat DM bot)*\n" +
-  ".addgroup <link-undangan>\n" +
-  ".delgroup <nomor .listgroup>\n" +
-  ".listgroup\n\n" +
-  ".broadcast <pesan>\n\n" +
-  "🧰 *ALAT OWNER (lewat DM bot)*\n" +
-  ".status\n" +
-  ".ollama status|on|off|reset|test\n" +
-  ".testgroup <nomor .listgroup>\n" +
-  ".pause / .resume\n" +
-  ".banlist <nomor .listgroup>\n" +
-  ".review <id> / .cancel <id>\n\n" +
-  "🛡️ *MODERASI — OWNER & ADMIN GRUP (di grup terdaftar)*\n" +
-  ".warn @anggota [alasan] / .warnings @anggota\n" +
-  ".kick @anggota [alasan]\n" +
-  ".ban @anggota [alasan] / .unban @anggota\n\n" +
-  "━━━━━━━━━━━━━━━━━━\n" +
-  "_Pilih command sesuai kebutuhan. Jaga diskusi tetap seru dan saling menghargai._";
+const MENU_SECTIONS = {
+  info:
+    "┌─ ℹ️ Info\n" +
+    "│  ├─ !about\n" +
+    "│  └─ .serverinfo",
 
-async function sendMenu(sock, chatJid) {
+  ai:
+    "┌─ 🤖 MENU AI\n" +
+    "│  ├─ .mathai <soal / foto>\n" +
+    "│  ├─ .ocr (teks dari gambar)\n" +
+    "│  ├─ .stt (transkrip voice note)\n" +
+    "│  ├─ .image <deskripsi>\n" +
+    "│  ├─ .imagetoskin (foto → skin 64x64)\n" +
+    "│  ├─ .groq / .gemini / .cerebras\n" +
+    "│  ├─ .openrouter / .soshumai\n" +
+    "│  └─ .resetai (reset memori chat)",
+
+  media:
+    "┌─ 🧰 Media & Utilitas\n" +
+    "│  ├─ .sticker / .s (gambar & GIF)\n" +
+    "│  ├─ .stickeraudio / .saudio (video bersuara)\n" +
+    "│  ├─ .mp3 <link YouTube>\n" +
+    "│  └─ .translate <kode> <teks>",
+
+  ref:
+    "┌─ 📚 Referensi & Islami\n" +
+    "│  ├─ .wiki <topik>\n" +
+    "│  ├─ .kbbi <kata>\n" +
+    "│  ├─ .jurnal <topik>\n" +
+    "│  ├─ .quran <surah:ayat>\n" +
+    "│  └─ .sholat <kota>",
+
+  grup:
+    "┌─ 🎮 Grup & Komunitas\n" +
+    "│  ├─ .tebakangka / .tebakkata\n" +
+    "│  ├─ .skor / .topskor / .profil\n" +
+    "│  ├─ .poll / .vote / .hasilpoll / .tutupoll\n" +
+    "│  ├─ .note / .listnote / .addnote / .delnote\n" +
+    "│  ├─ .saran / .lapor\n" +
+    "│  └─ .verifstatus (DM)",
+
+  admin:
+    "┌─ 🛡️ Admin & Moderasi\n" +
+    "│  ├─ .daftaradmin [alasan] (DM)\n" +
+    "│  ├─ .adminmenu (DM Admin Bot)\n" +
+    "│  └─ .warn / .warnings / .kick / .ban / .unban",
+
+  owner:
+    "┌─ 👑 Owner (DM)\n" +
+    "│  ├─ .addgroup / .delgroup / .listgroup / .testgroup\n" +
+    "│  ├─ .pending / .review / .approve / .reject / .cancel\n" +
+    "│  ├─ .pendingadmin / .approveadmin / .rejectadmin\n" +
+    "│  ├─ .listadmin / .deladmin / .banlist\n" +
+    "│  └─ .broadcast / .status / .pause / .resume / .ollama",
+};
+
+const CATEGORY_ALIASES = {
+  info: "info",
+  ai: "ai",
+  media: "media",
+  utilitas: "media",
+  ref: "ref",
+  referensi: "ref",
+  islami: "ref",
+  grup: "grup",
+  komunitas: "grup",
+  game: "grup",
+  admin: "admin",
+  mod: "admin",
+  moderasi: "admin",
+  owner: "owner",
+};
+
+const MENU_TEXT =
+  "✦ 〔 RONAN CALLOWAY BOT 〕\n" +
+  "_Verifikasi · Moderasi · AI · Utilitas_\n\n" +
+  Object.values(MENU_SECTIONS).join("\n│\n") +
+  "\n\n_Ketik .menu <kategori> (ai, media, ref, grup, admin, owner) untuk tampilan ringkas._";
+
+async function sendMenu(sock, chatJid, categoryArg = "") {
+  const categoryKey = CATEGORY_ALIASES[String(categoryArg || "").trim().toLowerCase()];
+  if (categoryKey) {
+    await sock.sendMessage(chatJid, {
+      text: `✦ 〔 MENU ${categoryKey.toUpperCase()} 〕\n\n${MENU_SECTIONS[categoryKey]}`,
+    });
+    return;
+  }
+
   let image;
   try {
     image = await fs.readFile(cfg.MENU_IMAGE_PATH);
@@ -78,13 +110,13 @@ async function sendMenu(sock, chatJid) {
 
   await sock.sendMessage(chatJid, {
     image,
-    caption: "🤖 *RONAN CALLOWAY BOT*",
+    caption: "✦ 〔 RONAN CALLOWAY BOT 〕",
   });
   await sock.sendMessage(chatJid, { text: MENU_TEXT });
 }
 
 module.exports = {
+  MENU_SECTIONS,
   MENU_TEXT,
   sendMenu,
 };
-

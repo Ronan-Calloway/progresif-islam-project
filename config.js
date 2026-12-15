@@ -114,8 +114,29 @@ module.exports = {
   MATH_AI_PROXY_API_KEY:
     process.env.MATH_AI_PROXY_API_KEY || process.env.IMAGE_SKIN_PROXY_API_KEY || "",
   MATH_AI_MODEL: process.env.MATH_AI_MODEL || "deepseek-v4.1-flash",
+  MATH_AI_VISION_MODEL: process.env.MATH_AI_VISION_MODEL || process.env.IMAGE_SKIN_MODEL || "gpt-6-astra",
   MATH_AI_TIMEOUT_MS: Number(process.env.MATH_AI_TIMEOUT_MS) || 180_000,
   MATH_AI_DAILY_LIMIT_PER_GROUP: Number(process.env.MATH_AI_DAILY_LIMIT_PER_GROUP) || 5,
+
+  AI_MEMORY_MAX_TURNS: Number(process.env.AI_MEMORY_MAX_TURNS) || 6,
+  AI_MEMORY_TTL_MS: Number(process.env.AI_MEMORY_TTL_MS) || 30 * 60 * 1000,
+
+  GROQ_STT_MODEL: process.env.GROQ_STT_MODEL || "whisper-large-v3-turbo",
+  GROQ_STT_TIMEOUT_MS: Number(process.env.GROQ_STT_TIMEOUT_MS) || 30_000,
+  GROQ_STT_COOLDOWN_MS: Number(process.env.GROQ_STT_COOLDOWN_MS) || 30_000,
+  GROQ_STT_MAX_BYTES: 16 * 1024 * 1024,
+
+  OCR_MODEL: process.env.OCR_MODEL || process.env.IMAGE_SKIN_MODEL || "gpt-6-astra",
+  OCR_TIMEOUT_MS: Number(process.env.OCR_TIMEOUT_MS) || 60_000,
+  OCR_COOLDOWN_MS: Number(process.env.OCR_COOLDOWN_MS) || 30_000,
+
+  STICKER_AUDIO_COOLDOWN_MS: Number(process.env.STICKER_AUDIO_COOLDOWN_MS) || 15_000,
+
+  REFERENCE_TIMEOUT_MS: Number(process.env.REFERENCE_TIMEOUT_MS) || 10_000,
+  REFERENCE_COOLDOWN_MS: Number(process.env.REFERENCE_COOLDOWN_MS) || 10_000,
+
+  ISLAMIC_API_TIMEOUT_MS: Number(process.env.ISLAMIC_API_TIMEOUT_MS) || 10_000,
+  ISLAMIC_COOLDOWN_MS: Number(process.env.ISLAMIC_COOLDOWN_MS) || 10_000,
 
   AUTO_MODERATION_ENABLED: true,
   MAX_WARNINGS_BEFORE_KICK: 3,

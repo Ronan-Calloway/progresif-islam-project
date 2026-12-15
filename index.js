@@ -43,22 +43,27 @@ const { searchJournalArticles } = require("./src/services/journal.js");
 const { MENU_TEXT, sendMenu } = require("./src/commands/info/menu.js");
 const { handleServerInfoCommand } = require("./src/commands/info/serverinfo.js");
 const { handleMathAiChat } = require("./src/commands/ai/mathai.js");
-const { handleProviderAiChat } = require("./src/commands/ai/providers.js");
+const { handleProviderAiChat, handleResetAiCommand } = require("./src/commands/ai/providers.js");
 const { handleImageCommand } = require("./src/commands/ai/image.js");
 const { handleImageToSkinCommand } = require("./src/commands/ai/image-to-skin.js");
 const { handleOllamaCommand } = require("./src/commands/ai/ollama.js");
 const { handleMp3Command } = require("./src/commands/utilities/mp3.js");
-const { handleStickerCommand } = require("./src/commands/utilities/sticker.js");
+const { handleOcrCommand } = require("./src/commands/utilities/ocr.js");
+const { handleKbbiCommand, handleWikiCommand } = require("./src/commands/utilities/reference.js");
+const { handleQuranCommand, handleSholatCommand } = require("./src/commands/utilities/islamic.js");
+const { handleAudioStickerCommand, handleStickerCommand } = require("./src/commands/utilities/sticker.js");
+const { handleTranscribeCommand } = require("./src/commands/utilities/transcribe.js");
 const { handleTranslateCommand } = require("./src/commands/utilities/translate.js");
 const { createGroupGame, handleGameAnswer } = require("./src/commands/games/game.js");
 const { handlePrivateGroupFeedback } = require("./src/commands/community/feedback.js");
+const { handleGroupNoteCommand } = require("./src/commands/community/notes.js");
 const { handleGroupModerationCommand } = require("./src/commands/moderation/actions.js");
 const { getModerationReason } = require("./src/commands/moderation/auto-moderation.js");
 const { buildQuestionSet, handleUserMessage } = require("./src/commands/verification/session.js");
 const { pollAllGroups } = require("./src/commands/verification/poller.js");
 const { handleVerificationStatus } = require("./src/commands/verification/status.js");
 const { extractWhatsAppInviteCode } = require("./src/commands/owner/groups.js");
-const { handleOwnerCommand } = require("./src/commands/owner/index.js");
+const { handleBotAdminCommand, handleOwnerCommand } = require("./src/commands/owner/index.js");
 const { handleGroupMessage } = require("./src/handlers/group-message.js");
 const { handlePrivateMessage } = require("./src/handlers/private-message.js");
 const { handleGroupParticipantsUpdate } = require("./src/handlers/group-participants.js");
@@ -154,16 +159,26 @@ module.exports = {
   handleGroupModerationCommand,
   handleMathAiChat,
   handleProviderAiChat,
+  handleResetAiCommand,
   handleImageCommand,
   handleImageToSkinCommand,
   handleMp3Command,
+  handleOcrCommand,
+  handleWikiCommand,
+  handleKbbiCommand,
+  handleQuranCommand,
+  handleSholatCommand,
+  handleAudioStickerCommand,
   handleStickerCommand,
+  handleTranscribeCommand,
   handleTranslateCommand,
   handleVerificationStatus,
   handleOllamaCommand,
   handleUserMessage,
+  handleBotAdminCommand,
   handleOwnerCommand,
   handlePrivateGroupFeedback,
+  handleGroupNoteCommand,
   extractWhatsAppInviteCode,
   installMessageGuard,
   sendMenu,

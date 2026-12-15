@@ -13,10 +13,13 @@ module.exports = {
   botGeneratedMessageIds: new Set(),
   aiRequestInFlight: false,
   imageToSkinInFlight: false,
+  sttInFlight: false,
+  audioStickerInFlight: false,
   lastOllamaFailureLogAt: 0,
   mp3DownloadInFlight: false,
   broadcastInFlight: false,
   isPollingGroups: false,
   dryRunSeenRequests: new Set(),
+  aiConversations: new Map(),
 };
 

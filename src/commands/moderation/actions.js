@@ -14,6 +14,7 @@ const {
   canonicalJid,
   ensureParticipantActionSucceeded,
   extractSenderJids,
+  isBotAdminJid,
   isConfiguredOwnerJid,
   isParticipantAdmin,
   numberFromJid,
@@ -61,6 +62,7 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
 
   const resolvedSenderJids = await resolveJidAliases(sock, rawSenderJids);
   const verifiedOwner = isConfiguredOwnerJid(...resolvedSenderJids);
+  const verifiedBotAdmin = !verifiedOwner && await isBotAdminJid(sock, ...resolvedSenderJids);
   let metadata = null;
   try {
     metadata = await sock.groupMetadata(group.jid);
@@ -78,21 +80,21 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
     ? await resolveGroupParticipant(sock, metadata, resolvedSenderJids)
     : { participant: null };
   const verifiedGroupAdmin = isParticipantAdmin(senderParticipant);
-  if (!verifiedOwner && !verifiedGroupAdmin) {
+  if (!verifiedOwner && !verifiedBotAdmin && !verifiedGroupAdmin) {
     console.warn(
       `[MOD] Command .${action} DITOLAK di "${group.name}": sender=${resolvedSenderJids.join(",")} ` +
         `matched=${senderParticipant?.id || "none"} admin=${senderParticipant?.admin || "none"} ` +
-        `participants=${metadata?.participants?.length || 0} (bukan owner/admin grup).`
+        `participants=${metadata?.participants?.length || 0} (bukan owner/admin).`
     );
     await sock.sendMessage(group.jid, {
-      text: "⛔ Akses ditolak: command moderasi hanya dapat digunakan oleh admin grup atau owner bot.",
+      text: "⛔ Akses ditolak: command moderasi hanya dapat digunakan oleh admin grup, admin bot, atau owner bot.",
     });
     return true;
   }
 
   console.log(
     `[MOD] Command .${action} diizinkan di "${group.name}": sender=${resolvedSenderJids.join(",")} ` +
-      `owner=${verifiedOwner} admin=${verifiedGroupAdmin} (${senderParticipant?.admin || "none"}).`
+      `owner=${verifiedOwner} botAdmin=${verifiedBotAdmin} groupAdmin=${verifiedGroupAdmin} (${senderParticipant?.admin || "none"}).`
   );
 
   const requestedTargetJid = parseModerationTarget(args, message);
@@ -133,7 +135,7 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
     .replace(/\+?\d{5,20}/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const actorLabel = verifiedOwner ? "owner" : "admin grup";
+  const actorLabel = verifiedOwner ? "owner" : verifiedBotAdmin ? "admin bot" : "admin grup";
 
   if (cfg.DRY_RUN && action !== "warnings") {
     console.log(

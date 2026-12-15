@@ -11,6 +11,14 @@
 const { ownerTargetJid } = require("../../core/whatsapp.js");
 const { sendMenu } = require("../info/menu.js");
 const { handleOllamaCommand } = require("../ai/ollama.js");
+const {
+  handleAdminMenuCommand,
+  handleApproveAdmin,
+  handleDeleteAdmin,
+  handleListAdmins,
+  handlePendingAdmins,
+  handleRejectAdmin,
+} = require("./bot-admins.js");
 const { handleBroadcastCommand } = require("./broadcast.js");
 const {
   diagnoseRegisteredGroup,
@@ -30,13 +38,85 @@ const {
   handleReviewCommand,
 } = require("./verification-admin.js");
 
-async function handleOwnerCommand(sock, text) {
+const OWNER_ONLY_COMMANDS = new Set([
+  ".broadcast",
+  ".ollama",
+  ".status",
+  ".pause",
+  ".resume",
+  ".approveadmin",
+  ".rejectadmin",
+  ".deladmin",
+  ".listadmin",
+  ".pendingadmin",
+]);
+
+async function handleScopedGroupAdminCommand(sock, cmd, arg, replyJid) {
+  if (cmd === ".adminmenu") {
+    await handleAdminMenuCommand(sock, replyJid);
+    return true;
+  }
+  if (cmd === ".testgroup") {
+    await diagnoseRegisteredGroup(sock, arg, replyJid);
+    return true;
+  }
+  if (cmd === ".banlist") {
+    await handleBanListCommand(sock, arg, replyJid);
+    return true;
+  }
+  if (cmd === ".review") {
+    await handleReviewCommand(sock, arg, replyJid);
+    return true;
+  }
+  if (cmd === ".cancel") {
+    await handleCancelCommand(sock, arg, replyJid);
+    return true;
+  }
+  if (cmd === ".addgroup") {
+    await handleAddGroup(sock, arg, replyJid);
+    return true;
+  }
+  if (cmd === ".delgroup") {
+    await handleDelGroup(sock, arg, replyJid);
+    return true;
+  }
+  if (cmd === ".listgroup") {
+    await handleListGroup(sock, replyJid);
+    return true;
+  }
+  if (cmd === ".pending") {
+    await handlePendingCommand(sock, replyJid);
+    return true;
+  }
+  if (cmd === ".approve" || cmd === ".reject") {
+    await handleDecisionCommand(sock, cmd, arg, replyJid);
+    return true;
+  }
+  return false;
+}
+
+async function handleBotAdminCommand(sock, text, replyJid) {
+  const [cmdRaw, ...rest] = text.split(/\s+/);
+  const cmd = cmdRaw.toLowerCase();
+  const arg = rest.join(" ").trim();
+
+  if (OWNER_ONLY_COMMANDS.has(cmd)) {
+    await sock.sendMessage(replyJid, {
+      text: "⛔ Akses ditolak: perintah ini khusus Owner bot (hak Admin Bot hanya mencakup pengelolaan grup & moderasi).",
+    });
+    return true;
+  }
+
+  return handleScopedGroupAdminCommand(sock, cmd, arg, replyJid);
+}
+
+async function handleOwnerCommand(sock, text, replyJid = ownerTargetJid()) {
   const [cmdRaw, ...rest] = text.split(/\s+/);
   const cmd = cmdRaw.toLowerCase();
   const arg = rest.join(" ").trim();
 
   if (cmd === ".menu") {
-    await sendMenu(sock, ownerTargetJid());
+    await sendMenu(sock, replyJid);
     return true;
   }
   if (cmd === ".broadcast") {
@@ -55,47 +135,33 @@ async function handleOwnerCommand(sock, text) {
     await handleMonitoringToggle(sock, cmd === ".pause");
     return true;
   }
-  if (cmd === ".testgroup") {
-    await diagnoseRegisteredGroup(sock, arg);
+  if (cmd === ".approveadmin") {
+    await handleApproveAdmin(sock, arg, replyJid);
     return true;
   }
-  if (cmd === ".banlist") {
-    await handleBanListCommand(sock, arg);
+  if (cmd === ".rejectadmin") {
+    await handleRejectAdmin(sock, arg, replyJid);
     return true;
   }
-  if (cmd === ".review") {
-    await handleReviewCommand(sock, arg);
+  if (cmd === ".deladmin") {
+    await handleDeleteAdmin(sock, arg, replyJid);
     return true;
   }
-  if (cmd === ".cancel") {
-    await handleCancelCommand(sock, arg);
+  if (cmd === ".listadmin") {
+    await handleListAdmins(sock, replyJid);
     return true;
   }
-  if (cmd === ".addgroup") {
-    await handleAddGroup(sock, arg);
-    return true;
-  }
-  if (cmd === ".delgroup") {
-    await handleDelGroup(sock, arg);
-    return true;
-  }
-  if (cmd === ".listgroup") {
-    await handleListGroup(sock);
-    return true;
-  }
-  if (cmd === ".pending") {
-    await handlePendingCommand(sock);
-    return true;
-  }
-  if (cmd === ".approve" || cmd === ".reject") {
-    await handleDecisionCommand(sock, cmd, arg);
+  if (cmd === ".pendingadmin") {
+    await handlePendingAdmins(sock, replyJid);
     return true;
   }
 
-  return false;
+  return handleScopedGroupAdminCommand(sock, cmd, arg, replyJid);
 }
 
 module.exports = {
+  OWNER_ONLY_COMMANDS,
+  handleBotAdminCommand,
   handleOwnerCommand,
 };
 

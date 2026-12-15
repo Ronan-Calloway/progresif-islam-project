@@ -22,10 +22,10 @@ function extractWhatsAppInviteCode(link) {
   }
 }
 
-async function handleAddGroup(sock, link) {
+async function handleAddGroup(sock, link, replyJid = ownerTargetJid()) {
   const code = link ? extractWhatsAppInviteCode(link) : null;
   if (!code) {
-    await sock.sendMessage(ownerTargetJid(), {
+    await sock.sendMessage(replyJid, {
       text: "Format: .addgroup https://chat.whatsapp.com/xxxxxxxx",
     });
     return;
@@ -37,7 +37,7 @@ async function handleAddGroup(sock, link) {
     const name = info.subject || "(tanpa nama)";
 
     if (store.getGroup(jid)) {
-      await sock.sendMessage(ownerTargetJid(), {
+      await sock.sendMessage(replyJid, {
         text: `Grup "${name}" sudah terdaftar sebelumnya.`,
       });
       return;
@@ -72,7 +72,7 @@ async function handleAddGroup(sock, link) {
       console.log("Tidak bisa cek status admin:", metaErr?.message || metaErr);
     }
 
-    await sock.sendMessage(ownerTargetJid(), {
+    await sock.sendMessage(replyJid, {
       text:
         `${cfg.DRY_RUN ? "🧪 Grup" : "✅ Grup"} "${name}" berhasil didaftarkan` +
         `${cfg.DRY_RUN ? " untuk simulasi saja." : " dan akan dipantau."}\n\n` +
@@ -82,32 +82,32 @@ async function handleAddGroup(sock, link) {
     });
   } catch (err) {
     console.error("Gagal addgroup:", err?.message || err);
-    await sock.sendMessage(ownerTargetJid(), {
+    await sock.sendMessage(replyJid, {
       text: `Gagal memproses link itu. Pastikan link undangan masih berlaku. (${err?.message || err})`,
     });
   }
 }
 
-async function handleDelGroup(sock, arg) {
+async function handleDelGroup(sock, arg, replyJid = ownerTargetJid()) {
   const idx = Number(arg);
   const groups = store.listGroups();
   if (!idx || idx < 1 || idx > groups.length) {
-    await sock.sendMessage(ownerTargetJid(), {
+    await sock.sendMessage(replyJid, {
       text: "Format: .delgroup <nomor-urut>. Cek nomor urutnya lewat .listgroup",
     });
     return;
   }
   const target = groups[idx - 1];
   store.removeGroup(target.jid);
-  await sock.sendMessage(ownerTargetJid(), {
+  await sock.sendMessage(replyJid, {
     text: `Grup "${target.name}" sudah dihapus dari daftar pantauan.`,
   });
 }
 
-async function handleListGroup(sock) {
+async function handleListGroup(sock, replyJid = ownerTargetJid()) {
   const groups = store.listGroups();
   if (groups.length === 0) {
-    await sock.sendMessage(ownerTargetJid(), {
+    await sock.sendMessage(replyJid, {
       text: "Belum ada grup terdaftar. Pakai .addgroup <link-undangan> dulu.",
     });
     return;
@@ -115,16 +115,16 @@ async function handleListGroup(sock) {
   const list = groups
     .map((g, i) => `${i + 1}. ${g.name}\n   ${g.jid}`)
     .join("\n");
-  await sock.sendMessage(ownerTargetJid(), {
+  await sock.sendMessage(replyJid, {
     text: `📋 *Grup terdaftar:*\n${list}`,
   });
 }
 
-async function diagnoseRegisteredGroup(sock, arg) {
+async function diagnoseRegisteredGroup(sock, arg, replyJid = ownerTargetJid()) {
   const index = Number(arg);
   const groups = store.listGroups();
   if (!Number.isInteger(index) || index < 1 || index > groups.length) {
-    await sock.sendMessage(ownerTargetJid(), {
+    await sock.sendMessage(replyJid, {
       text: "Format: .testgroup <nomor .listgroup>",
     });
     return;
@@ -166,7 +166,7 @@ async function diagnoseRegisteredGroup(sock, arg) {
     `Daftar permintaan join: ${requestApiStatus}\n` +
     `Setelan “perlu persetujuan admin” tidak dapat dipastikan dari daftar kosong; cek setelan grup secara manual.`;
   console.log(`[DIAGNOSTIK GRUP]\n${response}`);
-  await sock.sendMessage(ownerTargetJid(), { text: response });
+  await sock.sendMessage(replyJid, { text: response });
 }
 
 module.exports = {

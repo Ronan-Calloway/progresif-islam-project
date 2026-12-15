@@ -101,17 +101,38 @@ async function requestJson(fetchImpl, url, options, provider, apiKey) {
   return payload;
 }
 
-async function generateProviderResponse(provider, prompt, config, fetchImpl = globalThis.fetch) {
+async function generateProviderResponse(
+  provider,
+  prompt,
+  config,
+  fetchImpl = globalThis.fetch,
+  options = {}
+) {
   const settings = providerConfig(provider, config);
   if (!settings.apiKey) throw new Error("API key belum diatur pada environment.");
   if (!settings.model) throw new Error("Model belum dikonfigurasi.");
 
   const text = String(prompt).slice(0, settings.maxPromptChars || 1200);
+  const history = Array.isArray(options.history)
+    ? options.history
+      .filter((item) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string" && item.content.trim())
+      .map((item) => ({
+        role: item.role,
+        content: item.content.slice(0, settings.maxPromptChars || 1200),
+      }))
+    : [];
   const signal = AbortSignal.timeout(Math.max(1000, Number(settings.timeoutMs) || 20_000));
   let answer;
 
   if (settings.protocol === "gemini") {
     const url = `${settings.endpoint}${encodeURIComponent(settings.model)}:generateContent`;
+    const contents = [
+      ...history.map((item) => ({
+        role: item.role === "assistant" ? "model" : "user",
+        parts: [{ text: item.content }],
+      })),
+      { role: "user", parts: [{ text }] },
+    ];
     const payload = await requestJson(fetchImpl, url, {
       method: "POST",
       headers: {
@@ -121,7 +142,7 @@ async function generateProviderResponse(provider, prompt, config, fetchImpl = gl
       signal,
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: CHAT_SYSTEM_PROMPT }] },
-        contents: [{ role: "user", parts: [{ text }] }],
+        contents,
         generationConfig: { temperature: 0.4, maxOutputTokens: settings.maxOutputTokens || 384 },
       }),
     }, "Gemini", settings.apiKey);
@@ -134,7 +155,7 @@ async function generateProviderResponse(provider, prompt, config, fetchImpl = gl
       "Content-Type": "application/json",
       Authorization: `Bearer ${settings.apiKey}`,
     };
-    if (provider === "openrouter") {
+    if (provider === "openrouter" || provider === "openrouter-soshum") {
       headers["HTTP-Referer"] = "https://github.com/Kaelan-Silvercrest/progresif-islam-project";
       headers["X-Title"] = "Ronan Calloway Bot";
     }
@@ -147,6 +168,7 @@ async function generateProviderResponse(provider, prompt, config, fetchImpl = gl
         model: settings.model,
         messages: [
           { role: "system", content: settings.systemPrompt || CHAT_SYSTEM_PROMPT },
+          ...history,
           { role: "user", content: text },
         ],
         temperature: 0.4,

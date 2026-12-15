@@ -12,6 +12,7 @@ const cfg = require("../../config.js");
 const store = require("../core/store.js");
 const {
   extractText,
+  isBotAdminJid,
   isBotSelfChat,
   jidFromNumber,
   privateSenderNumber,
@@ -23,13 +24,18 @@ const { handleServerInfoCommand } = require("../commands/info/serverinfo.js");
 const { handleImageCommand } = require("../commands/ai/image.js");
 const { handleImageToSkinCommand } = require("../commands/ai/image-to-skin.js");
 const { handleDeprecatedAiCommand, handleMathAiChat } = require("../commands/ai/mathai.js");
-const { handleProviderAiChat } = require("../commands/ai/providers.js");
+const { handleProviderAiChat, handleResetAiCommand } = require("../commands/ai/providers.js");
 const { handleMp3Command } = require("../commands/utilities/mp3.js");
-const { handleStickerCommand } = require("../commands/utilities/sticker.js");
+const { handleOcrCommand } = require("../commands/utilities/ocr.js");
+const { handleKbbiCommand, handleWikiCommand } = require("../commands/utilities/reference.js");
+const { handleQuranCommand, handleSholatCommand } = require("../commands/utilities/islamic.js");
+const { handleAudioStickerCommand, handleStickerCommand } = require("../commands/utilities/sticker.js");
+const { handleTranscribeCommand } = require("../commands/utilities/transcribe.js");
 const { handleTranslateCommand } = require("../commands/utilities/translate.js");
 const { handleVerificationStatus } = require("../commands/verification/status.js");
 const { handleUserMessage } = require("../commands/verification/session.js");
-const { handleOwnerCommand } = require("../commands/owner/index.js");
+const { handleAdminRegistration } = require("../commands/owner/bot-admins.js");
+const { handleBotAdminCommand, handleOwnerCommand } = require("../commands/owner/index.js");
 
 async function handlePrivateMessage(sock, msg) {
   const remoteJid = msg.key.remoteJid;
@@ -54,8 +60,9 @@ async function handlePrivateMessage(sock, msg) {
     return;
   }
 
-  if (lower === ".menu") {
-    await sendMenu(sock, remoteJid);
+  const menuMatch = trimmed.match(/^\.menu(?:\s+(\S+))?$/i);
+  if (menuMatch) {
+    await sendMenu(sock, remoteJid, menuMatch[1] || "");
     return;
   }
 
@@ -69,13 +76,49 @@ async function handlePrivateMessage(sock, msg) {
     return;
   }
 
-  if (/^\.sticker(?:\s|$)/i.test(trimmed)) {
+  if (/^\.(stickeraudio|saudio|stikeraudio)(?:\s|$)/i.test(trimmed)) {
+    await handleAudioStickerCommand(sock, remoteJid, jidFromNumber(senderNumber), msg);
+    return;
+  }
+
+  if (/^\.(sticker|s)(?:\s|$)/i.test(trimmed)) {
     await handleStickerCommand(sock, remoteJid, msg);
     return;
   }
 
-  if (/^\.translate(?:\s|$)/i.test(trimmed)) {
-    await handleTranslateCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+  if (/^\.(stt|transcribe)(?:\s|$)/i.test(trimmed)) {
+    await handleTranscribeCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg);
+    return;
+  }
+
+  if (/^\.ocr(?:\s|$)/i.test(trimmed)) {
+    await handleOcrCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg);
+    return;
+  }
+
+  if (/^\.wiki(?:\s|$)/i.test(trimmed)) {
+    await handleWikiCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    return;
+  }
+
+  if (/^\.kbbi(?:\s|$)/i.test(trimmed)) {
+    await handleKbbiCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    return;
+  }
+
+  if (/^\.quran(?:\s|$)/i.test(trimmed)) {
+    await handleQuranCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    return;
+  }
+
+  if (/^\.sholat(?:\s|$)/i.test(trimmed)) {
+    await handleSholatCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    return;
+  }
+
+  if (/^\.(translate|tr)(?:\s|$)/i.test(trimmed)) {
+    const normalizedText = trimmed.replace(/^\.tr(?=\s|$)/i, ".translate");
+    await handleTranslateCommand(sock, remoteJid, jidFromNumber(senderNumber), normalizedText);
     return;
   }
 
@@ -99,18 +142,37 @@ async function handlePrivateMessage(sock, msg) {
     return;
   }
 
+  if (/^\.resetai(?:\s|$)/i.test(trimmed)) {
+    await handleResetAiCommand(sock, remoteJid);
+    return;
+  }
+
   if (/^\.(groq|gemini|openrouter|soshumai|cerebras)(?:\s|$)/i.test(trimmed)) {
-    await handleProviderAiChat(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    await handleProviderAiChat(sock, remoteJid, jidFromNumber(senderNumber), trimmed, { message: msg });
     return;
   }
 
   if (/^\.mathai(?:\s|$)/i.test(trimmed)) {
-    await handleMathAiChat(sock, remoteJid, jidFromNumber(senderNumber), trimmed, { isOwner });
+    await handleMathAiChat(sock, remoteJid, jidFromNumber(senderNumber), trimmed, { isOwner, message: msg });
+    return;
+  }
+
+  if (/^\.(daftaradmin|registeradmin)(?:\s|$)/i.test(trimmed)) {
+    await handleAdminRegistration(sock, remoteJid, senderNumber, trimmed);
     return;
   }
 
   if (isOwner && trimmed.startsWith(".")) {
-    const handled = await handleOwnerCommand(sock, trimmed);
+    const handled = await handleOwnerCommand(sock, trimmed, remoteJid);
+    if (handled) return;
+  }
+
+  const isBotAdmin = !isOwner && (
+    store.isBotAdmin(senderNumber) ||
+    await isBotAdminJid(sock, remoteJid, msg.key.remoteJidAlt)
+  );
+  if (isBotAdmin && trimmed.startsWith(".")) {
+    const handled = await handleBotAdminCommand(sock, trimmed, remoteJid);
     if (handled) return;
   }
 
@@ -120,4 +182,3 @@ async function handlePrivateMessage(sock, msg) {
 module.exports = {
   handlePrivateMessage,
 };
-

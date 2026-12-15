@@ -11,7 +11,7 @@
 const cfg = require("../../../config.js");
 const store = require("../../core/store.js");
 const { normalizeKeywordText } = require("../../core/text.js");
-const { isGroupAdmin, numberFromJid } = require("../../core/whatsapp.js");
+const { isBotAdminJid, isGroupAdmin, numberFromJid } = require("../../core/whatsapp.js");
 
 function formatGroupPoll(poll) {
   const options = poll.options.map((option, index) => `${index + 1}. ${option}`).join("\n");
@@ -146,6 +146,7 @@ async function closeGroupPoll(sock, group, senderJid, senderIsOwner) {
   const canClose =
     senderIsOwner ||
     senderNumber === poll.creatorNumber ||
+    (await isBotAdminJid(sock, senderJid)) ||
     (await isGroupAdmin(sock, group.jid, senderJid));
   if (!canClose) {
     await sock.sendMessage(group.jid, { text: "Hanya pembuat polling, admin grup, atau owner yang bisa menutup polling." });

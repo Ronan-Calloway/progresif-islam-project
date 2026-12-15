@@ -12,10 +12,73 @@ const cfg = require("../../../config.js");
 const store = require("../../core/store.js");
 const state = require("../../core/state.js");
 const { splitTextIntoChunks } = require("../../core/text.js");
-const { numberFromJid } = require("../../core/whatsapp.js");
+const { numberFromJid, unwrapMessageContent } = require("../../core/whatsapp.js");
 const { generateProviderResponse } = require("../../services/ai-providers.js");
 
-async function handleProviderAiChat(sock, chatJid, senderJid, text) {
+const MAX_CONVERSATION_ENTRIES = 200;
+
+function getConversationHistory(chatJid, provider) {
+  const key = `${chatJid}:${provider}`;
+  const entry = state.aiConversations.get(key);
+  if (!entry) return [];
+  const ttl = Number(cfg.AI_MEMORY_TTL_MS) || 30 * 60 * 1000;
+  if (Date.now() - entry.updatedAt > ttl) {
+    state.aiConversations.delete(key);
+    return [];
+  }
+  return entry.turns;
+}
+
+function appendConversationTurn(chatJid, provider, userText, assistantText) {
+  const key = `${chatJid}:${provider}`;
+  const existing = getConversationHistory(chatJid, provider);
+  const maxMessages = Math.max(2, (Number(cfg.AI_MEMORY_MAX_TURNS) || 6) * 2);
+  const turns = [
+    ...existing,
+    { role: "user", content: userText },
+    { role: "assistant", content: assistantText },
+  ].slice(-maxMessages);
+
+  if (!state.aiConversations.has(key) && state.aiConversations.size >= MAX_CONVERSATION_ENTRIES) {
+    state.aiConversations.delete(state.aiConversations.keys().next().value);
+  }
+  state.aiConversations.set(key, { turns, updatedAt: Date.now() });
+}
+
+function clearChatAiMemory(chatJid, provider = null) {
+  if (provider) {
+    state.aiConversations.delete(`${chatJid}:${provider}`);
+    return;
+  }
+  for (const key of state.aiConversations.keys()) {
+    if (key.startsWith(`${chatJid}:`)) {
+      state.aiConversations.delete(key);
+    }
+  }
+}
+
+function extractQuotedText(message) {
+  const content = unwrapMessageContent(message?.message);
+  const quoted = unwrapMessageContent(content?.extendedTextMessage?.contextInfo?.quotedMessage);
+  if (!quoted) return "";
+  return (
+    quoted.conversation ||
+    quoted.extendedTextMessage?.text ||
+    quoted.imageMessage?.caption ||
+    quoted.videoMessage?.caption ||
+    ""
+  ).trim();
+}
+
+async function handleResetAiCommand(sock, chatJid) {
+  clearChatAiMemory(chatJid);
+  await sock.sendMessage(chatJid, {
+    text: "🧹 Memori percakapan AI untuk chat ini telah direset.",
+  });
+  return true;
+}
+
+async function handleProviderAiChat(sock, chatJid, senderJid, text, options = {}) {
   const match = text.match(/^\.(groq|gemini|openrouter|soshumai|cerebras)(?:\s+([\s\S]*))?$/i);
   if (!match) return false;
   const command = match[1].toLowerCase();
@@ -23,6 +86,13 @@ async function handleProviderAiChat(sock, chatJid, senderJid, text) {
   const prompt = (match[2] || "").trim();
   if (!prompt) {
     await sock.sendMessage(chatJid, { text: `Format: .${command} <pertanyaan>` });
+    return true;
+  }
+  if (prompt.toLowerCase() === "reset") {
+    clearChatAiMemory(chatJid, provider);
+    await sock.sendMessage(chatJid, {
+      text: `🧹 Memori percakapan .${command} untuk chat ini telah direset.`,
+    });
     return true;
   }
   if (!cfg.AI_PROVIDER_CHAT_ENABLED) {
@@ -58,7 +128,16 @@ async function handleProviderAiChat(sock, chatJid, senderJid, text) {
   store.markGroupMemberCommandUsed(chatJid, number, cooldownKey, Date.now());
   state.aiRequestInFlight = true;
   try {
-    const answer = await generateProviderResponse(provider, prompt, cfg);
+    const quoted = extractQuotedText(options.message);
+    const effectivePrompt = quoted
+      ? `[Konteks pesan yang dibalas: "${quoted.slice(0, 500)}"]\n${prompt}`
+      : prompt;
+    const history = getConversationHistory(chatJid, provider);
+    const answer = await generateProviderResponse(provider, effectivePrompt, cfg, options.fetchImpl, {
+      history,
+    });
+    appendConversationTurn(chatJid, provider, effectivePrompt, answer);
+
     const chunks = command === "soshumai" ? splitTextIntoChunks(answer, 3500) : [answer];
     for (const [index, chunk] of chunks.entries()) {
       await sock.sendMessage(chatJid, {
@@ -80,6 +159,8 @@ async function handleProviderAiChat(sock, chatJid, senderJid, text) {
 }
 
 module.exports = {
+  clearChatAiMemory,
+  getConversationHistory,
   handleProviderAiChat,
+  handleResetAiCommand,
 };
-
