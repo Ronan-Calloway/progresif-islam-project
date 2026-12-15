@@ -15,11 +15,16 @@ module.exports = {
   imageToSkinInFlight: false,
   sttInFlight: false,
   audioStickerInFlight: false,
+  mediaEditInFlight: false,
+  ttsInFlight: false,
   lastOllamaFailureLogAt: 0,
   mp3DownloadInFlight: false,
   broadcastInFlight: false,
   isPollingGroups: false,
   dryRunSeenRequests: new Set(),
   aiConversations: new Map(),
+  img2pdfSessions: new Map(),
+  groupMessageHistory: new Map(),
+  afkReplyCooldowns: new Map(),
 };
 

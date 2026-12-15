@@ -34,6 +34,7 @@ module.exports = {
   VERIFICATION_NUMBER_COOLDOWN_MS: 10 * 60 * 1000,
 
   WELCOME_SHOW_PROFILE_PICTURE: true,
+  WELCOME_BACKGROUND_PATH: process.env.WELCOME_BACKGROUND_PATH || "./assets/welcome-bg.jpg",
 
   GROUP_GAME_COOLDOWN_MS: 30 * 1000,
   GROUP_MEMBER_COMMAND_COOLDOWN_MS: 60 * 1000,
@@ -57,6 +58,9 @@ module.exports = {
   MP3_MAX_FILE_SIZE_BYTES: 16 * 1024 * 1024,
   MP3_DOWNLOAD_TIMEOUT_MS: 120 * 1000,
   MP3_OUTPUT_DIR: process.env.MP3_OUTPUT_DIR || "./tmp/mp3",
+  MP4_MAX_DURATION_SECONDS: Number(process.env.MP4_MAX_DURATION_SECONDS) || 10 * 60,
+  MP4_MAX_FILE_SIZE_BYTES: Number(process.env.MP4_MAX_FILE_SIZE_BYTES) || 25 * 1024 * 1024,
+  MEDIA_OUTPUT_DIR: process.env.MEDIA_OUTPUT_DIR || "./tmp/media",
 
   MENU_IMAGE_PATH: process.env.MENU_IMAGE_PATH || "/home/ronancalloway/Downloads/furreh/afurrypfp1.png",
 
@@ -131,6 +135,19 @@ module.exports = {
   OCR_COOLDOWN_MS: Number(process.env.OCR_COOLDOWN_MS) || 30_000,
 
   STICKER_AUDIO_COOLDOWN_MS: Number(process.env.STICKER_AUDIO_COOLDOWN_MS) || 15_000,
+  DEFAULT_STICKER_PACK: process.env.DEFAULT_STICKER_PACK || "Ronan Calloway Bot",
+  DEFAULT_STICKER_AUTHOR: process.env.DEFAULT_STICKER_AUTHOR || "Progresif Islam Project",
+  IMG2PDF_MAX_IMAGES: Number(process.env.IMG2PDF_MAX_IMAGES) || 15,
+  IMG2PDF_MAX_BYTES: Number(process.env.IMG2PDF_MAX_BYTES) || 20 * 1024 * 1024,
+  TTS_TIMEOUT_MS: Number(process.env.TTS_TIMEOUT_MS) || 15_000,
+  TTS_MAX_CHARS: Number(process.env.TTS_MAX_CHARS) || 500,
+  TTS_COOLDOWN_MS: Number(process.env.TTS_COOLDOWN_MS) || 20_000,
+  MEDIA_EDIT_COOLDOWN_MS: Number(process.env.MEDIA_EDIT_COOLDOWN_MS) || 15_000,
+  WEATHER_TIMEOUT_MS: Number(process.env.WEATHER_TIMEOUT_MS) || 10_000,
+  CURRENCY_TIMEOUT_MS: Number(process.env.CURRENCY_TIMEOUT_MS) || 10_000,
+  EXPAND_TIMEOUT_MS: Number(process.env.EXPAND_TIMEOUT_MS) || 10_000,
+  TLDR_MAX_MESSAGES: Number(process.env.TLDR_MAX_MESSAGES) || 50,
+  TLDR_COOLDOWN_MS: Number(process.env.TLDR_COOLDOWN_MS) || 60_000,
 
   REFERENCE_TIMEOUT_MS: Number(process.env.REFERENCE_TIMEOUT_MS) || 10_000,
   REFERENCE_COOLDOWN_MS: Number(process.env.REFERENCE_COOLDOWN_MS) || 10_000,
@@ -267,6 +284,9 @@ module.exports = {
 
   GROUP_WELCOME_TEMPLATE: (groupName, mention) =>
     `👋 Selamat datang ${mention} di grup *${groupName}*! Semoga betah dan nyaman berdiskusi.`,
+
+  GROUP_BYE_TEMPLATE: (groupName, mention) =>
+    `👋 ${mention} telah meninggalkan grup *${groupName}*. Terima kasih sudah bergabung, sampai jumpa!`,
 
   QUEUE_NOTICE_TEMPLATE: (groupName) =>
     `Btw, kamu juga baru saja mengajukan join ke grup *${groupName}*. ` +

@@ -17,14 +17,35 @@ const { handleImageCommand } = require("../commands/ai/image.js");
 const { handleImageToSkinCommand } = require("../commands/ai/image-to-skin.js");
 const { handleDeprecatedAiCommand, handleMathAiChat } = require("../commands/ai/mathai.js");
 const { handleProviderAiChat, handleResetAiCommand } = require("../commands/ai/providers.js");
+const { handleTldrCommand, recordGroupMessageForSummary } = require("../commands/ai/tldr.js");
 const { handleJournalSearch } = require("../commands/utilities/journal.js");
-const { handleMp3Command } = require("../commands/utilities/mp3.js");
+const {
+  handleCompressCommand,
+  handleCropCommand,
+  handleImg2PdfCommand,
+  handleQrCommand,
+  handleReadQrCommand,
+  handleResizeCommand,
+} = require("../commands/utilities/image-tools.js");
+const {
+  handleCurrencyCommand,
+  handleExpandUrlCommand,
+  handleWeatherCommand,
+} = require("../commands/utilities/info-tools.js");
+const { handleSocialMediaDownloadCommand } = require("../commands/utilities/media.js");
 const { handleOcrCommand } = require("../commands/utilities/ocr.js");
 const { handleKbbiCommand, handleWikiCommand } = require("../commands/utilities/reference.js");
 const { handleQuranCommand, handleSholatCommand } = require("../commands/utilities/islamic.js");
-const { handleAudioStickerCommand, handleStickerCommand } = require("../commands/utilities/sticker.js");
+const {
+  handleAudioStickerCommand,
+  handleStickerCommand,
+  handleStickerWatermarkCommand,
+  handleToImgCommand,
+  handleToMp4Command,
+} = require("../commands/utilities/sticker.js");
 const { handleTranscribeCommand } = require("../commands/utilities/transcribe.js");
 const { handleTranslateCommand } = require("../commands/utilities/translate.js");
+const { handleTtsCommand } = require("../commands/utilities/tts.js");
 const {
   handleActiveGameMessage,
   handleDisabledQuizNotice,
@@ -42,6 +63,7 @@ const {
   startGroupPoll,
 } = require("../commands/polls/poll.js");
 const { handlePrivateGroupFeedback } = require("../commands/community/feedback.js");
+const { handleAfkCommand, processGroupAfkActivity } = require("../commands/community/afk.js");
 const { handleGroupNoteCommand } = require("../commands/community/notes.js");
 const { handleGroupModerationCommand } = require("../commands/moderation/actions.js");
 const { getModerationReason, moderateMatchedMessage } = require("../commands/moderation/auto-moderation.js");
@@ -50,7 +72,7 @@ const DRY_RUN_MEMBER_COMMANDS = [
   ".tebakangka", ".tebakkata", ".tebak", ".jawabkata",
   ".skor", ".topskor", ".profil", ".poll", ".vote",
   ".hasilpoll", ".tutupoll", ".note", ".listnote", ".addnote", ".delnote",
-  ".jurnal", ".mp3",
+  ".jurnal", ".mp3", ".mp4", ".dl", ".tiktok", ".tt", ".ig", ".instagram", ".fb", ".facebook", ".x", ".twitter", ".yt", ".ytmp3", ".ytmp4",
 ];
 
 async function handleGroupMessage(sock, groupJid, senderJid, text, message, senderIsOwner) {
@@ -85,6 +107,21 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     return;
   }
 
+  if (/^\.toimg(?:\s|$)/i.test(trimmed)) {
+    await handleToImgCommand(sock, groupJid, message);
+    return;
+  }
+
+  if (/^\.tomp4(?:\s|$)/i.test(trimmed)) {
+    await handleToMp4Command(sock, groupJid, message);
+    return;
+  }
+
+  if (/^\.(wm|take)(?:\s|$)/i.test(trimmed)) {
+    await handleStickerWatermarkCommand(sock, groupJid, trimmed, message);
+    return;
+  }
+
   if (/^\.(daftaradmin|registeradmin)(?:\s|$)/i.test(trimmed)) {
     await sock.sendMessage(groupJid, {
       text: "Pendaftaran Admin Bot dilakukan melalui pesan pribadi (DM) bot: ketik *.daftaradmin [alasan]*.",
@@ -116,8 +153,71 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
     return;
   }
 
-  if (/^\.mp3(?:\s|$)/i.test(trimmed)) {
-    await handleMp3Command(sock, groupJid, senderJid, trimmed);
+  await processGroupAfkActivity(sock, group, senderJid, trimmed, message);
+  recordGroupMessageForSummary(groupJid, senderJid, trimmed);
+
+  if (/^\.afk(?:\s|$)/i.test(trimmed)) {
+    await handleAfkCommand(sock, group, senderJid, trimmed);
+    return;
+  }
+
+  if (/^\.compress(?:\s|$)/i.test(trimmed)) {
+    await handleCompressCommand(sock, groupJid, senderJid, message);
+    return;
+  }
+
+  if (/^\.resize(?:\s|$)/i.test(trimmed)) {
+    await handleResizeCommand(sock, groupJid, senderJid, trimmed, message);
+    return;
+  }
+
+  if (/^\.crop(?:\s|$)/i.test(trimmed)) {
+    await handleCropCommand(sock, groupJid, senderJid, trimmed, message);
+    return;
+  }
+
+  if (/^\.img2pdf(?:\s|$)/i.test(trimmed)) {
+    await handleImg2PdfCommand(sock, groupJid, senderJid, trimmed, message);
+    return;
+  }
+
+  if (/^\.qr(?:\s|$)/i.test(trimmed)) {
+    await handleQrCommand(sock, groupJid, trimmed);
+    return;
+  }
+
+  if (/^\.readqr(?:\s|$)/i.test(trimmed)) {
+    await handleReadQrCommand(sock, groupJid, message);
+    return;
+  }
+
+  if (/^\.tts(?:\s|$)/i.test(trimmed)) {
+    await handleTtsCommand(sock, groupJid, senderJid, trimmed);
+    return;
+  }
+
+  if (/^\.cuaca(?:\s|$)/i.test(trimmed)) {
+    await handleWeatherCommand(sock, groupJid, senderJid, trimmed);
+    return;
+  }
+
+  if (/^\.kurs(?:\s|$)/i.test(trimmed)) {
+    await handleCurrencyCommand(sock, groupJid, senderJid, trimmed);
+    return;
+  }
+
+  if (/^\.(expand|ceklink)(?:\s|$)/i.test(trimmed)) {
+    await handleExpandUrlCommand(sock, groupJid, senderJid, trimmed);
+    return;
+  }
+
+  if (/^\.(tldr|ringkas)(?:\s|$)/i.test(trimmed)) {
+    await handleTldrCommand(sock, groupJid, senderJid, trimmed, message);
+    return;
+  }
+
+  if (/^\.(mp3|mp4|dl|download|tiktok|tt|ig|instagram|fb|facebook|x|twitter|yt|ytmp3|ytmp4)(?:\s|$)/i.test(trimmed)) {
+    await handleSocialMediaDownloadCommand(sock, groupJid, senderJid, trimmed);
     return;
   }
 

@@ -22,6 +22,7 @@ const MENU_SECTIONS = {
     "│  ├─ .mathai <soal / foto>\n" +
     "│  ├─ .ocr (teks dari gambar)\n" +
     "│  ├─ .stt (transkrip voice note)\n" +
+    "│  ├─ .tldr / .ringkas (rangkum diskusi)\n" +
     "│  ├─ .image <deskripsi>\n" +
     "│  ├─ .imagetoskin (foto → skin 64x64)\n" +
     "│  ├─ .groq / .gemini / .cerebras\n" +
@@ -29,19 +30,23 @@ const MENU_SECTIONS = {
     "│  └─ .resetai (reset memori chat)",
 
   media:
-    "┌─ 🧰 Media & Utilitas\n" +
-    "│  ├─ .sticker / .s (gambar & GIF)\n" +
-    "│  ├─ .stickeraudio / .saudio (video bersuara)\n" +
-    "│  ├─ .mp3 <link YouTube>\n" +
+    "┌─ 🧰 Media & Dokumen\n" +
+    "│  ├─ .sticker / .s · .stickeraudio / .saudio\n" +
+    "│  ├─ .toimg · .tomp4 · .wm <pack> | <author>\n" +
+    "│  ├─ .img2pdf · .compress · .resize · .crop\n" +
+    "│  ├─ .qr <teks> · .readqr\n" +
+    "│  ├─ .tts [kode] <teks>\n" +
+    "│  ├─ .mp3 / .mp4 / .dl <url> [mp3|mp4]\n" +
+    "│  ├─ .tiktok / .ig / .fb / .x / .yt <url>\n" +
     "│  └─ .translate <kode> <teks>",
 
   ref:
-    "┌─ 📚 Referensi & Islami\n" +
-    "│  ├─ .wiki <topik>\n" +
-    "│  ├─ .kbbi <kata>\n" +
+    "┌─ 📚 Referensi & Info\n" +
+    "│  ├─ .wiki <topik> · .kbbi <kata>\n" +
     "│  ├─ .jurnal <topik>\n" +
-    "│  ├─ .quran <surah:ayat>\n" +
-    "│  └─ .sholat <kota>",
+    "│  ├─ .cuaca <kota> · .kurs <jml> <dari> <ke>\n" +
+    "│  ├─ .expand <url pendek>\n" +
+    "│  └─ .quran <surah:ayat> · .sholat <kota>",
 
   grup:
     "┌─ 🎮 Grup & Komunitas\n" +
@@ -49,14 +54,17 @@ const MENU_SECTIONS = {
     "│  ├─ .skor / .topskor / .profil\n" +
     "│  ├─ .poll / .vote / .hasilpoll / .tutupoll\n" +
     "│  ├─ .note / .listnote / .addnote / .delnote\n" +
-    "│  ├─ .saran / .lapor\n" +
+    "│  ├─ .afk [alasan] · .saran / .lapor\n" +
     "│  └─ .verifstatus (DM)",
 
   admin:
     "┌─ 🛡️ Admin & Moderasi\n" +
     "│  ├─ .daftaradmin [alasan] (DM)\n" +
     "│  ├─ .adminmenu (DM Admin Bot)\n" +
-    "│  └─ .warn / .warnings / .kick / .ban / .unban",
+    "│  ├─ .open / .close (buka/tutup grup)\n" +
+    "│  ├─ .warn / .warnings / .kick / .ban / .unban\n" +
+    "│  ├─ .promote / .demote @anggota\n" +
+    "│  └─ .tagall [pesan] / .hidetag <pesan>",
 
   owner:
     "┌─ 👑 Owner (DM)\n" +

@@ -43,7 +43,7 @@ function isProtectedModerationTarget(sock, ...participantJids) {
 }
 
 async function handleGroupModerationCommand(sock, group, senderJid, text, message, senderIsOwner) {
-  const commandMatch = text.match(/^\.(kick|warn|ban|unban|warnings)\b\s*(.*)$/i);
+  const commandMatch = text.match(/^\.(kick|warn|ban|unban|warnings|open|close|promote|demote|tagall|hidetag)\b\s*(.*)$/i);
   if (!commandMatch) return false;
 
   const [, command, args] = commandMatch;
@@ -97,6 +97,52 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
       `owner=${verifiedOwner} botAdmin=${verifiedBotAdmin} groupAdmin=${verifiedGroupAdmin} (${senderParticipant?.admin || "none"}).`
   );
 
+  if (action === "open" || action === "close") {
+    if (cfg.DRY_RUN) {
+      console.log(`[SIMULASI][MOD] .${action} diminta di grup "${group.name}"; setelan grup tidak diubah.`);
+      return true;
+    }
+    try {
+      await sock.groupSettingUpdate(group.jid, action === "close" ? "announcement" : "not_announcement");
+      await sock.sendMessage(group.jid, {
+        text:
+          action === "close"
+            ? "🔒 Grup ditutup: hanya admin grup yang dapat mengirim pesan."
+            : "🔓 Grup dibuka: semua anggota dapat mengirim pesan kembali.",
+      });
+    } catch (error) {
+      console.error(`[MOD] Gagal .${action} grup "${group.name}":`, error?.message || "error tidak diketahui");
+      await sock.sendMessage(group.jid, {
+        text: `Gagal ${action === "close" ? "menutup" : "membuka"} grup. Pastikan bot adalah admin grup.`,
+      });
+    }
+    return true;
+  }
+
+  if (action === "tagall" || action === "hidetag") {
+    const everyone = (metadata?.participants || []).map((p) => p.id).filter(Boolean);
+    const note = args.trim();
+    if (everyone.length === 0) {
+      await sock.sendMessage(group.jid, { text: "Gagal membaca daftar anggota grup." });
+      return true;
+    }
+    if (action === "hidetag" && !note) {
+      await sock.sendMessage(group.jid, { text: "Format: .hidetag <pesan>" });
+      return true;
+    }
+    if (cfg.DRY_RUN) {
+      console.log(`[SIMULASI][MOD] .${action} diminta di grup "${group.name}"; pesan tidak dikirim.`);
+      return true;
+    }
+    const body =
+      action === "hidetag"
+        ? note
+        : `📢 *Panggilan untuk semua anggota*${note ? `\n${note}` : ""}\n\n` +
+          everyone.map((jid) => `@${numberFromJid(jid)}`).join(" ");
+    await sock.sendMessage(group.jid, { text: body, mentions: everyone });
+    return true;
+  }
+
   const requestedTargetJid = parseModerationTarget(args, message);
   if (!requestedTargetJid) {
     await sock.sendMessage(group.jid, {
@@ -124,7 +170,7 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
     await sock.sendMessage(group.jid, { text: "Aksi moderasi untuk owner atau akun bot ditolak." });
     return true;
   }
-  if (!verifiedOwner && action !== "warnings" && action !== "unban" && isParticipantAdmin(targetParticipant)) {
+  if (!verifiedOwner && action !== "warnings" && action !== "unban" && action !== "promote" && isParticipantAdmin(targetParticipant)) {
     await sock.sendMessage(group.jid, { text: "Admin grup tidak dapat memoderasi sesama admin grup." });
     return true;
   }
@@ -180,6 +226,35 @@ async function handleGroupModerationCommand(sock, group, senderJid, text, messag
       console.error(`[MOD] Gagal ${action} ${number} dari grup "${group.name}":`, error?.message || "error tidak diketahui");
       await sock.sendMessage(group.jid, {
         text: `Gagal ${action} @${number}. Pastikan bot admin grup dan target bukan admin.`,
+        mentions: [targetJid],
+      });
+    }
+    return true;
+  }
+
+  if (action === "promote" || action === "demote") {
+    const isAdminNow = isParticipantAdmin(targetParticipant);
+    if (action === "promote" && isAdminNow) {
+      await sock.sendMessage(group.jid, { text: `@${number} sudah menjadi admin grup.`, mentions: [targetJid] });
+      return true;
+    }
+    if (action === "demote" && !isAdminNow) {
+      await sock.sendMessage(group.jid, { text: `@${number} bukan admin grup.`, mentions: [targetJid] });
+      return true;
+    }
+    try {
+      const updateJid = targetParticipant?.id || targetJid;
+      const results = await sock.groupParticipantsUpdate(group.jid, [updateJid], action);
+      ensureParticipantActionSucceeded(results, action);
+      console.log(`[MOD] ${number} di-${action} di grup "${group.name}" oleh ${actorLabel}.`);
+      await sock.sendMessage(group.jid, {
+        text: action === "promote" ? `⬆️ @${number} kini menjadi admin grup.` : `⬇️ @${number} tidak lagi menjadi admin grup.`,
+        mentions: [targetJid],
+      });
+    } catch (error) {
+      console.error(`[MOD] Gagal ${action} ${number}:`, error?.message || "error tidak diketahui");
+      await sock.sendMessage(group.jid, {
+        text: `Gagal ${action} @${number}. Pastikan bot adalah admin grup.`,
         mentions: [targetJid],
       });
     }

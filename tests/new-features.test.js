@@ -11,6 +11,10 @@ const { transcribeAudioBuffer } = require("../src/services/transcription.js");
 const { lookupKbbi, searchWikipedia } = require("../src/services/reference.js");
 const { fetchPrayerSchedule, fetchQuranVerse } = require("../src/services/islamic.js");
 const { handleGroupNoteCommand } = require("../src/commands/community/notes.js");
+const { renderWelcomeCard } = require("../src/services/welcome-card.js");
+const { handleGroupParticipantsUpdate } = require("../src/handlers/group-participants.js");
+const { parseMediaCommandArgs } = require("../src/commands/utilities/media.js");
+const { validateMediaUrl } = require("../src/services/media-downloader.js");
 
 function patchStore(t, overrides) {
   const originals = {};
@@ -287,4 +291,63 @@ test("group notes allow admins to add/delete and members to read/list", async (t
   // Admin grup berhasil .delnote
   await handleGroupNoteCommand(sock, group, "628111@s.whatsapp.net", ".delnote aturan", {});
   assert.match(messages.at(-1).text, /dihapus/);
+});
+
+test("welcome card renders 1000x520 PNG and group-participants sends welcome image", async (t) => {
+  const card = await renderWelcomeCard({
+    groupName: "[]=[ Furry Ngbrol ]=[]",
+    memberName: "@628123456789",
+    memberCount: 116,
+  });
+  assert.equal(card.toString("hex", 0, 8), "89504e470d0a1a0a");
+  assert.equal(card.readUInt32BE(16), 1000);
+  assert.equal(card.readUInt32BE(20), 520);
+
+  patchStore(t, {
+    getGroup: () => ({ jid: "group@g.us", name: "Grup Uji" }),
+  });
+
+  const messages = [];
+  const sock = {
+    user: { id: "628999@s.whatsapp.net" },
+    groupMetadata: async () => ({
+      subject: "Grup Uji",
+      participants: [{ id: "628111@s.whatsapp.net" }, { id: "628222@s.whatsapp.net" }],
+    }),
+    profilePictureUrl: async () => null,
+    sendMessage: async (jid, content) => messages.push({ jid, ...content }),
+  };
+
+  await handleGroupParticipantsUpdate(sock, {
+    id: "group@g.us",
+    action: "add",
+    participants: [{ id: "628111@s.whatsapp.net" }],
+  });
+
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].mimetype, "image/png");
+  assert.equal(messages[0].image.toString("hex", 0, 8), "89504e470d0a1a0a");
+  assert.match(messages[0].caption, /Selamat datang @628111/);
+});
+
+test("social media downloader validates platform URLs, blocks local hosts, and parses mp3/mp4 flags", () => {
+  assert.equal(validateMediaUrl("https://www.tiktok.com/@user/video/12345", "tiktok"), "https://www.tiktok.com/@user/video/12345");
+  assert.equal(validateMediaUrl("https://www.instagram.com/reel/abc/", "tiktok"), null);
+  assert.equal(validateMediaUrl("https://www.instagram.com/reel/abc/", "instagram"), "https://www.instagram.com/reel/abc/");
+  assert.equal(validateMediaUrl("https://x.com/user/status/999", "twitter"), "https://x.com/user/status/999");
+  assert.equal(validateMediaUrl("https://www.facebook.com/watch/?v=123", "facebook"), "https://www.facebook.com/watch/?v=123");
+  assert.equal(validateMediaUrl("https://youtu.be/dQw4w9WgXcQ?list=RD123"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  assert.equal(validateMediaUrl("http://127.0.0.1:8080/video.mp4"), null);
+  assert.equal(validateMediaUrl("file:///etc/passwd"), null);
+
+  assert.deepEqual(parseMediaCommandArgs("tiktok", "https://vm.tiktok.com/abc/"), {
+    platform: "tiktok",
+    format: "mp4",
+    url: "https://vm.tiktok.com/abc/",
+  });
+  assert.deepEqual(parseMediaCommandArgs("ig", "mp3 https://www.instagram.com/reel/abc/"), {
+    platform: "instagram",
+    format: "mp3",
+    url: "https://www.instagram.com/reel/abc/",
+  });
 });

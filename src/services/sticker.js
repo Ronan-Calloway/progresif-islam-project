@@ -14,6 +14,7 @@ const { Reader: ProtoReader } = require(
   })
 );
 const ffmpegPath = require("ffmpeg-static");
+const sharp = require("sharp");
 const { trackBotMessageId, unwrapMessageContent } = require("../core/whatsapp.js");
 
 const MAX_INPUT_BYTES = 10 * 1024 * 1024;
@@ -434,13 +435,179 @@ async function sendAudioSticker(sock, chatJid, assets, deps = {}) {
   return { key: { id: messageId, remoteJid: chatJid } };
 }
 
+function getExistingStickerSource(message) {
+  const content = unwrapMessageContent(message?.message);
+  if (!content) return null;
+  if (content.stickerMessage) {
+    return { message, media: content.stickerMessage };
+  }
+  const quoted = unwrapMessageContent(content.extendedTextMessage?.contextInfo?.quotedMessage);
+  if (quoted?.stickerMessage) {
+    return { message: { ...message, message: quoted }, media: quoted.stickerMessage };
+  }
+  return null;
+}
+
+function buildStickerExifBuffer(packName, authorName) {
+  const json = JSON.stringify({
+    "sticker-pack-id": "com.progresifislam.ronancalloway.sticker",
+    "sticker-pack-name": String(packName || "Ronan Calloway Bot").slice(0, 64),
+    "sticker-pack-publisher": String(authorName || "Progresif Islam Project").slice(0, 64),
+    emojis: [""],
+  });
+  const jsonBuf = Buffer.from(json, "utf8");
+  const header = Buffer.from([
+    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x16, 0x00, 0x00, 0x00,
+  ]);
+  header.writeUInt32LE(jsonBuf.length, 14);
+  return Buffer.concat([header, jsonBuf]);
+}
+
+function encodeRiffChunk(fourCC, payload) {
+  const header = Buffer.alloc(8);
+  header.write(fourCC, 0, 4, "ascii");
+  header.writeUInt32LE(payload.length, 4);
+  const pad = payload.length % 2 === 1 ? Buffer.from([0]) : Buffer.alloc(0);
+  return Buffer.concat([header, payload, pad]);
+}
+
+async function injectWebpExif(webpBuffer, packName, authorName) {
+  if (
+    !Buffer.isBuffer(webpBuffer) ||
+    webpBuffer.length < 16 ||
+    webpBuffer.toString("ascii", 0, 4) !== "RIFF" ||
+    webpBuffer.toString("ascii", 8, 12) !== "WEBP"
+  ) {
+    throw new Error("File stiker bukan format WebP yang valid.");
+  }
+
+  const chunks = [];
+  let offset = 12;
+  let hasVp8x = false;
+  let hasAlpha = false;
+  let isAnimated = false;
+
+  while (offset + 8 <= webpBuffer.length) {
+    const fourCC = webpBuffer.toString("ascii", offset, offset + 4);
+    const size = webpBuffer.readUInt32LE(offset + 4);
+    const dataStart = offset + 8;
+    const dataEnd = Math.min(webpBuffer.length, dataStart + size);
+    const payload = Buffer.from(webpBuffer.subarray(dataStart, dataEnd));
+    offset = dataStart + size + (size % 2);
+
+    if (fourCC === "EXIF") continue;
+    if (fourCC === "VP8X" && payload.length >= 10) {
+      hasVp8x = true;
+      payload[0] |= 0x08; // EXIF flag
+    }
+    if (fourCC === "ALPH") hasAlpha = true;
+    if (fourCC === "ANIM" || fourCC === "ANMF") isAnimated = true;
+    chunks.push({ fourCC, payload });
+  }
+
+  if (!hasVp8x) {
+    const meta = await sharp(webpBuffer).metadata();
+    const widthMinus1 = Math.max(0, (meta.width || 512) - 1);
+    const heightMinus1 = Math.max(0, (meta.height || 512) - 1);
+    const vp8xPayload = Buffer.alloc(10, 0);
+    let flags = 0x08; // EXIF
+    if (hasAlpha || meta.hasAlpha) flags |= 0x10;
+    if (isAnimated) flags |= 0x02;
+    vp8xPayload[0] = flags;
+    vp8xPayload.writeUIntLE(widthMinus1, 4, 3);
+    vp8xPayload.writeUIntLE(heightMinus1, 7, 3);
+    chunks.unshift({ fourCC: "VP8X", payload: vp8xPayload });
+  }
+
+  const exifPayload = buildStickerExifBuffer(packName, authorName);
+  chunks.push({ fourCC: "EXIF", payload: exifPayload });
+
+  const body = Buffer.concat(chunks.map((chunk) => encodeRiffChunk(chunk.fourCC, chunk.payload)));
+  const riffHeader = Buffer.alloc(12);
+  riffHeader.write("RIFF", 0, 4, "ascii");
+  riffHeader.writeUInt32LE(4 + body.length, 4);
+  riffHeader.write("WEBP", 8, 4, "ascii");
+  return Buffer.concat([riffHeader, body]);
+}
+
+async function convertStickerToPng(webpBuffer) {
+  return sharp(webpBuffer).png().toBuffer();
+}
+
+async function convertAnimatedWebpToMp4(webpBuffer) {
+  const meta = await sharp(webpBuffer, { animated: true }).metadata();
+  const pages = Math.max(1, Number(meta.pages) || 1);
+  if (pages <= 1) {
+    throw new Error("Stiker ini tidak beranimasi; gunakan .toimg untuk mengubahnya menjadi gambar PNG.");
+  }
+
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "wa-webp2mp4-"));
+  const outputPath = path.join(workDir, "output.mp4");
+  try {
+    const delays = Array.isArray(meta.delay) ? meta.delay : [];
+    const avgDelayMs = delays.length
+      ? delays.reduce((sum, d) => sum + (Number(d) || 100), 0) / delays.length
+      : 100;
+    const fps = Math.min(30, Math.max(4, Math.round(1000 / Math.max(30, avgDelayMs))));
+
+    for (let i = 0; i < pages; i += 1) {
+      const framePath = path.join(workDir, `frame_${String(i).padStart(4, "0")}.png`);
+      await sharp(webpBuffer, { page: i })
+        .flatten({ background: { r: 0, g: 0, b: 0 } })
+        .png()
+        .toFile(framePath);
+    }
+
+    await runFfmpeg([
+      "-y",
+      "-framerate",
+      String(fps),
+      "-i",
+      path.join(workDir, "frame_%04d.png"),
+      "-vf",
+      "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      outputPath,
+    ]);
+    return fs.readFile(outputPath);
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true });
+  }
+}
+
+async function downloadExistingSticker(message, deps = {}) {
+  const source = getExistingStickerSource(message);
+  if (!source) {
+    throw new Error("Balas stiker dengan perintah ini.");
+  }
+  const inputSize = Number(source.media.fileLength || 0);
+  if (inputSize > MAX_INPUT_BYTES) {
+    throw new Error("Ukuran stiker maksimal 10 MB.");
+  }
+  const buffer = await downloadMediaWithinLimit(source.message, deps.downloadMediaMessage);
+  return { buffer, isAnimated: Boolean(source.media.isAnimated) };
+}
+
 module.exports = {
+  buildStickerExifBuffer,
+  convertAnimatedWebpToMp4,
+  convertStickerToPng,
   convertToSticker,
   convertVideoToAudioStickerAssets,
   createAudioStickerAssets,
   createSticker,
+  downloadExistingSticker,
   getAudioStickerSource,
+  getExistingStickerSource,
   getStickerSource,
+  injectWebpExif,
   installAudioStickerProto,
   sendAudioSticker,
 };

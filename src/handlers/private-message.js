@@ -25,13 +25,34 @@ const { handleImageCommand } = require("../commands/ai/image.js");
 const { handleImageToSkinCommand } = require("../commands/ai/image-to-skin.js");
 const { handleDeprecatedAiCommand, handleMathAiChat } = require("../commands/ai/mathai.js");
 const { handleProviderAiChat, handleResetAiCommand } = require("../commands/ai/providers.js");
-const { handleMp3Command } = require("../commands/utilities/mp3.js");
+const { handleTldrCommand } = require("../commands/ai/tldr.js");
+const {
+  handleCompressCommand,
+  handleCropCommand,
+  handleImg2PdfCommand,
+  handleQrCommand,
+  handleReadQrCommand,
+  handleResizeCommand,
+} = require("../commands/utilities/image-tools.js");
+const {
+  handleCurrencyCommand,
+  handleExpandUrlCommand,
+  handleWeatherCommand,
+} = require("../commands/utilities/info-tools.js");
+const { handleSocialMediaDownloadCommand } = require("../commands/utilities/media.js");
 const { handleOcrCommand } = require("../commands/utilities/ocr.js");
 const { handleKbbiCommand, handleWikiCommand } = require("../commands/utilities/reference.js");
 const { handleQuranCommand, handleSholatCommand } = require("../commands/utilities/islamic.js");
-const { handleAudioStickerCommand, handleStickerCommand } = require("../commands/utilities/sticker.js");
+const {
+  handleAudioStickerCommand,
+  handleStickerCommand,
+  handleStickerWatermarkCommand,
+  handleToImgCommand,
+  handleToMp4Command,
+} = require("../commands/utilities/sticker.js");
 const { handleTranscribeCommand } = require("../commands/utilities/transcribe.js");
 const { handleTranslateCommand } = require("../commands/utilities/translate.js");
+const { handleTtsCommand } = require("../commands/utilities/tts.js");
 const { handleVerificationStatus } = require("../commands/verification/status.js");
 const { handleUserMessage } = require("../commands/verification/session.js");
 const { handleAdminRegistration } = require("../commands/owner/bot-admins.js");
@@ -71,8 +92,8 @@ async function handlePrivateMessage(sock, msg) {
     return;
   }
 
-  if (/^\.mp3(?:\s|$)/i.test(trimmed)) {
-    await handleMp3Command(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+  if (/^\.(mp3|mp4|dl|download|tiktok|tt|ig|instagram|fb|facebook|x|twitter|yt|ytmp3|ytmp4)(?:\s|$)/i.test(trimmed)) {
+    await handleSocialMediaDownloadCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
     return;
   }
 
@@ -83,6 +104,76 @@ async function handlePrivateMessage(sock, msg) {
 
   if (/^\.(sticker|s)(?:\s|$)/i.test(trimmed)) {
     await handleStickerCommand(sock, remoteJid, msg);
+    return;
+  }
+
+  if (/^\.toimg(?:\s|$)/i.test(trimmed)) {
+    await handleToImgCommand(sock, remoteJid, msg);
+    return;
+  }
+
+  if (/^\.tomp4(?:\s|$)/i.test(trimmed)) {
+    await handleToMp4Command(sock, remoteJid, msg);
+    return;
+  }
+
+  if (/^\.(wm|take)(?:\s|$)/i.test(trimmed)) {
+    await handleStickerWatermarkCommand(sock, remoteJid, trimmed, msg);
+    return;
+  }
+
+  if (/^\.compress(?:\s|$)/i.test(trimmed)) {
+    await handleCompressCommand(sock, remoteJid, jidFromNumber(senderNumber), msg);
+    return;
+  }
+
+  if (/^\.resize(?:\s|$)/i.test(trimmed)) {
+    await handleResizeCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg);
+    return;
+  }
+
+  if (/^\.crop(?:\s|$)/i.test(trimmed)) {
+    await handleCropCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg);
+    return;
+  }
+
+  if (/^\.img2pdf(?:\s|$)/i.test(trimmed)) {
+    await handleImg2PdfCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg);
+    return;
+  }
+
+  if (/^\.qr(?:\s|$)/i.test(trimmed)) {
+    await handleQrCommand(sock, remoteJid, trimmed);
+    return;
+  }
+
+  if (/^\.readqr(?:\s|$)/i.test(trimmed)) {
+    await handleReadQrCommand(sock, remoteJid, msg);
+    return;
+  }
+
+  if (/^\.tts(?:\s|$)/i.test(trimmed)) {
+    await handleTtsCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    return;
+  }
+
+  if (/^\.cuaca(?:\s|$)/i.test(trimmed)) {
+    await handleWeatherCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    return;
+  }
+
+  if (/^\.kurs(?:\s|$)/i.test(trimmed)) {
+    await handleCurrencyCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    return;
+  }
+
+  if (/^\.(expand|ceklink)(?:\s|$)/i.test(trimmed)) {
+    await handleExpandUrlCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed);
+    return;
+  }
+
+  if (/^\.(tldr|ringkas)(?:\s|$)/i.test(trimmed)) {
+    await handleTldrCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg);
     return;
   }
 

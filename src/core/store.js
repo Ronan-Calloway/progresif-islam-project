@@ -51,6 +51,7 @@ function defaultData() {
     adminRequests: {},
     nextAdminRequestId: 1,
     groupNotes: {},
+    groupAfk: {},
   };
 }
 
@@ -404,6 +405,24 @@ module.exports = {
     return Object.entries(data.groupNotes?.[groupJid] || {})
       .map(([key, note]) => ({ key, ...note }))
       .sort((a, b) => a.title.localeCompare(b.title));
+  },
+
+  // ---- status AFK per grup ----
+  getGroupAfk(groupJid, number) {
+    return data.groupAfk?.[groupJid]?.[String(number)] || null;
+  },
+  setGroupAfk(groupJid, number, record) {
+    if (!data.groupAfk) data.groupAfk = {};
+    if (!data.groupAfk[groupJid]) data.groupAfk[groupJid] = {};
+    data.groupAfk[groupJid][String(number)] = record;
+    saveData();
+  },
+  clearGroupAfk(groupJid, number) {
+    const groupMap = data.groupAfk?.[groupJid];
+    if (!groupMap || !groupMap[String(number)]) return false;
+    delete groupMap[String(number)];
+    saveData();
+    return true;
   },
 };
 

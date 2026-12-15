@@ -226,6 +226,18 @@ perintah khusus pemilik.
 | `.mp3 <link YouTube>` | Mengunduh audio dari video YouTube dan mengirimkannya sebagai MP3. Dapat digunakan semua pengguna di DM atau grup terdaftar. |
 | `.sticker` / `.s` | Mengubah gambar atau GIF menjadi sticker. |
 | `.stickeraudio` / `.saudio` | Mengubah video bersuara menjadi stiker bersuara (format GIF tidak diterima). |
+| `.toimg` / `.tomp4` | Mengubah stiker statis ke PNG atau stiker animasi ke video MP4. |
+| `.wm <pack> \| <author>` / `.take` | Mengubah watermark pack & author EXIF pada stiker. |
+| `.img2pdf` | Mengubah 1 foto atau banyak foto (`.img2pdf start` → `add` → `done`) menjadi dokumen PDF. |
+| `.compress` / `.resize` / `.crop` | Mengompresi gambar/video, mengubah dimensi, atau memotong gambar sesuai rasio/ukuran. |
+| `.qr <teks>` / `.readqr` | Membuat QR code PNG atau membaca isi QR code dari gambar. |
+| `.tts [kode] <teks>` | Mengubah teks menjadi voice note. |
+| `.cuaca <kota>` | Menampilkan prakiraan cuaca melalui Open-Meteo. |
+| `.kurs <jumlah> <asal> <tujuan>` | Mengonversi mata uang secara langsung. |
+| `.expand <url>` / `.ceklink <url>` | Melacak tujuan asli shortlink secara aman sebelum dibuka. |
+| `.tldr` / `.ringkas` | Merangkum pesan diskusi terakhir di grup atau pesan yang dibalas. |
+| `.afk [alasan]` | Menandai status AFK dan membalas otomatis saat di-mention/reply di grup. |
+| `.open` / `.close` | Membuka atau menutup akses kirim pesan grup (admin/owner). |
 | `.translate <kode-bahasa> <teks>` / `.tr` | Menerjemahkan teks, misalnya `.translate en Selamat pagi`. Tersedia di DM atau grup terdaftar. |
 | `.saran <isi>` | Mengirim saran secara pribadi kepada pemilik bot. |
 | `.lapor @anggota [alasan]` | Mengirim laporan secara pribadi kepada pemilik bot. |
