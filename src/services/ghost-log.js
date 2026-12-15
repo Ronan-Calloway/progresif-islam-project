@@ -1,0 +1,220 @@
+/*
+ * Progresif Islam Project - WhatsApp Verification & Moderation Bot
+ * Copyright (C) 2026 Ronan Calloway / Kaelan Silvercrest
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+const fs = require("fs");
+const fsp = require("fs/promises");
+const path = require("path");
+const readline = require("readline");
+const cfg = require("../../config.js");
+const { extractText, numberFromJid, unwrapMessageContent } = require("../core/whatsapp.js");
+
+const ghostRamCache = new Map();
+const deletedArchive = new Map(); // chatJid -> recent deleted summaries
+let writesSinceSizeCheck = 0;
+let isRotating = false;
+
+function buildLeanMediaStub(msg, unwrapped) {
+  if (!unwrapped) return { mediaKind: null, mediaStub: null };
+  const types = [
+    ["imageMessage", "image"],
+    ["videoMessage", "video"],
+    ["audioMessage", "audio"],
+    ["stickerMessage", "sticker"],
+    ["documentMessage", "document"],
+  ];
+  for (const [field, kind] of types) {
+    if (unwrapped[field]) {
+      const cloned = { ...unwrapped[field] };
+      delete cloned.jpegThumbnail;
+      delete cloned.scansSidecar;
+      return {
+        mediaKind: kind,
+        mediaStub: {
+          key: msg.key,
+          message: { [field]: cloned },
+        },
+      };
+    }
+  }
+  return { mediaKind: null, mediaStub: null };
+}
+
+function buildGhostRecord(msg) {
+  const id = msg?.key?.id;
+  const chatJid = msg?.key?.remoteJid;
+  if (!id || !chatJid) return null;
+
+  const unwrapped = unwrapMessageContent(msg.message);
+  if (!unwrapped || unwrapped.protocolMessage) return null;
+
+  const text = extractText(msg).slice(0, 2000);
+  const { mediaKind, mediaStub } = buildLeanMediaStub(msg, unwrapped);
+  if (!text && !mediaKind) return null;
+
+  const senderJid =
+    msg.key.participantPn ||
+    msg.key.participantAlt ||
+    msg.key.participant ||
+    chatJid;
+
+  return {
+    id,
+    chatJid,
+    senderJid,
+    senderNumber: numberFromJid(senderJid),
+    pushName: msg.pushName || "",
+    ts: Date.now(),
+    text,
+    mediaKind,
+    mediaStub,
+  };
+}
+
+function insertIntoRamCache(record, maxMessages = cfg.GHOST_RAM_MAX_MESSAGES) {
+  const key = `${record.chatJid}:${record.id}`;
+  if (ghostRamCache.has(key)) {
+    ghostRamCache.delete(key);
+  }
+  ghostRamCache.set(key, record);
+  const cap = Math.max(1, Number(maxMessages) || 10_000);
+  while (ghostRamCache.size > cap) {
+    const oldestKey = ghostRamCache.keys().next().value;
+    ghostRamCache.delete(oldestKey);
+  }
+}
+
+async function trimLogFileIfOversized(logPath, maxBytes) {
+  if (isRotating) return;
+  isRotating = true;
+  try {
+    const stat = await fsp.stat(logPath).catch(() => null);
+    if (!stat || stat.size <= maxBytes) return;
+
+    // Potong separuh bagian terlama agar ukuran turun ~50% dan sejajar baris (\n).
+    const keepBytes = Math.max(1024, Math.floor(maxBytes * 0.55));
+    const startOffset = Math.max(0, stat.size - keepBytes);
+    const fd = await fsp.open(logPath, "r");
+    let sliced;
+    try {
+      const length = stat.size - startOffset;
+      const buf = Buffer.allocUnsafe(length);
+      const { bytesRead } = await fd.read(buf, 0, length, startOffset);
+      sliced = buf.subarray(0, bytesRead);
+    } finally {
+      await fd.close();
+    }
+
+    const firstNewline = sliced.indexOf(0x0a);
+    const aligned = firstNewline >= 0 ? sliced.subarray(firstNewline + 1) : sliced;
+    const tempPath = `${logPath}.tmp`;
+    await fsp.writeFile(tempPath, aligned);
+    await fsp.rename(tempPath, logPath);
+  } catch (err) {
+    console.error("[GHOST] Gagal merotasi log:", err?.message || err);
+  } finally {
+    isRotating = false;
+  }
+}
+
+async function appendGhostLogLine(record, options = {}) {
+  const logPath = path.resolve(options.logPath || cfg.GHOST_LOG_PATH);
+  const maxBytes = Number(options.maxBytes || cfg.GHOST_LOG_MAX_BYTES || 50 * 1024 * 1024);
+  await fsp.mkdir(path.dirname(logPath), { recursive: true });
+  await fsp.appendFile(logPath, `${JSON.stringify(record)}\n`, "utf8");
+
+  writesSinceSizeCheck += 1;
+  if (options.forceSizeCheck || writesSinceSizeCheck >= 100) {
+    writesSinceSizeCheck = 0;
+    await trimLogFileIfOversized(logPath, maxBytes);
+  }
+}
+
+async function recordGhostMessage(msg, options = {}) {
+  const record = buildGhostRecord(msg);
+  if (!record) return null;
+  insertIntoRamCache(record, options.maxMessages);
+  appendGhostLogLine(record, options).catch((err) => {
+    console.error("[GHOST] Gagal menulis log:", err?.message || err);
+  });
+  return record;
+}
+
+async function findInGhostLogFile(chatJid, messageId, logPath = cfg.GHOST_LOG_PATH) {
+  const resolved = path.resolve(logPath);
+  if (!fs.existsSync(resolved)) return null;
+
+  let matched = null;
+  const stream = fs.createReadStream(resolved, { encoding: "utf8" });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    for await (const line of rl) {
+      if (!line) continue;
+      if (!line.includes(messageId)) continue;
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed.id === messageId && (!chatJid || parsed.chatJid === chatJid)) {
+          matched = parsed;
+        }
+      } catch {
+        // Lewati baris log yang rusak.
+      }
+    }
+  } finally {
+    rl.close();
+    stream.destroy();
+  }
+  return matched;
+}
+
+async function findGhostMessage(chatJid, messageId, options = {}) {
+  const ramHit = ghostRamCache.get(`${chatJid}:${messageId}`);
+  if (ramHit) return { source: "ram", record: ramHit };
+  const diskHit = await findInGhostLogFile(chatJid, messageId, options.logPath);
+  if (diskHit) return { source: "log", record: diskHit };
+  return null;
+}
+
+function recordDeletedArchive(record) {
+  const list = deletedArchive.get(record.chatJid) || [];
+  list.push({
+    id: record.id,
+    senderNumber: record.senderNumber,
+    text: record.text,
+    mediaKind: record.mediaKind,
+    deletedAt: Date.now(),
+  });
+  if (list.length > 20) list.shift();
+  deletedArchive.set(record.chatJid, list);
+}
+
+function getDeletedArchive(chatJid) {
+  return deletedArchive.get(chatJid) || [];
+}
+
+function getGhostStats() {
+  return {
+    ramCount: ghostRamCache.size,
+    ramCap: cfg.GHOST_RAM_MAX_MESSAGES,
+  };
+}
+
+module.exports = {
+  appendGhostLogLine,
+  buildGhostRecord,
+  findGhostMessage,
+  findInGhostLogFile,
+  getDeletedArchive,
+  getGhostStats,
+  ghostRamCache,
+  insertIntoRamCache,
+  recordDeletedArchive,
+  recordGhostMessage,
+  trimLogFileIfOversized,
+};

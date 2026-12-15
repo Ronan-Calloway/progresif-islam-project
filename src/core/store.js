@@ -54,6 +54,8 @@ function defaultData() {
     groupAfk: {},
     reminders: [],
     economy: {},
+    ghostSettings: {},
+    chatXp: {},
   };
 }
 
@@ -482,6 +484,41 @@ module.exports = {
         total: Number(profile.wallet || 0) + Number(profile.bank || 0),
       }))
       .sort((a, b) => b.total - a.total)
+      .slice(0, limit);
+  },
+
+  // ---- setelan anti-delete (.ghost) ----
+  isGroupGhostEnabled(groupJid, defaultEnabled = true) {
+    const val = data.ghostSettings?.[groupJid];
+    return typeof val === "boolean" ? val : defaultEnabled;
+  },
+  setGroupGhostEnabled(groupJid, enabled) {
+    if (!data.ghostSettings) data.ghostSettings = {};
+    data.ghostSettings[groupJid] = Boolean(enabled);
+    saveData();
+    return data.ghostSettings[groupJid];
+  },
+
+  // ---- XP & level aktivitas chat ----
+  addChatXp(scopeKey, number, delta = 10) {
+    if (!data.chatXp) data.chatXp = {};
+    if (!data.chatXp[scopeKey]) data.chatXp[scopeKey] = {};
+    const key = String(number);
+    const cur = data.chatXp[scopeKey][key] || { xp: 0, messages: 0, lastXpAt: 0 };
+    cur.xp += delta;
+    cur.messages += 1;
+    cur.lastXpAt = Date.now();
+    data.chatXp[scopeKey][key] = cur;
+    saveData();
+    return cur;
+  },
+  getChatXp(scopeKey, number) {
+    return data.chatXp?.[scopeKey]?.[String(number)] || { xp: 0, messages: 0, lastXpAt: 0 };
+  },
+  listTopChatXp(scopeKey, limit = 10) {
+    return Object.entries(data.chatXp?.[scopeKey] || {})
+      .map(([number, rec]) => ({ number, xp: Number(rec.xp || 0), messages: Number(rec.messages || 0) }))
+      .sort((a, b) => b.xp - a.xp)
       .slice(0, limit);
   },
 };

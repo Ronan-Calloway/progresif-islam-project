@@ -68,6 +68,9 @@ const { handleBotAdminCommand, handleOwnerCommand } = require("./src/commands/ow
 const { handleGroupMessage } = require("./src/handlers/group-message.js");
 const { handlePrivateMessage } = require("./src/handlers/private-message.js");
 const { handleGroupParticipantsUpdate } = require("./src/handlers/group-participants.js");
+const { recordGhostMessage } = require("./src/services/ghost-log.js");
+const { handleMessagesUpdateForGhost } = require("./src/commands/moderation/ghost.js");
+const { handleIncomingCalls } = require("./src/services/wa-presence.js");
 
 const logger = pino({ level: "silent" }); // ganti ke "info" untuk debug baileys
 let pollTimer = null;
@@ -128,6 +131,8 @@ async function startBot() {
     if (wasBotGeneratedMessage(msg)) return;
     if (shouldIgnorePrivateMessage(sock, remoteJid, msg.key.fromMe)) return;
 
+    await recordGhostMessage(msg);
+
     if (remoteJid.endsWith("@g.us")) {
       if (type !== "notify") return;
       const text = extractText(msg);
@@ -149,6 +154,8 @@ async function startBot() {
   });
 
   sock.ev.on("group-participants.update", (update) => handleGroupParticipantsUpdate(sock, update));
+  sock.ev.on("messages.update", (updates) => handleMessagesUpdateForGhost(sock, updates));
+  sock.ev.on("call", (calls) => handleIncomingCalls(sock, calls));
 }
 
 if (require.main === module) {

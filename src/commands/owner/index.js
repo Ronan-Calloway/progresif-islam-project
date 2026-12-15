@@ -9,7 +9,10 @@
  */
 
 const { ownerTargetJid } = require("../../core/whatsapp.js");
+const fs = require("fs/promises");
+const path = require("path");
 const { sendMenu } = require("../info/menu.js");
+const { getGhostStats } = require("../../services/ghost-log.js");
 const { handleOllamaCommand } = require("../ai/ollama.js");
 const {
   handleAdminMenuCommand,
@@ -49,6 +52,7 @@ const OWNER_ONLY_COMMANDS = new Set([
   ".deladmin",
   ".listadmin",
   ".pendingadmin",
+  ".backup",
 ]);
 
 async function handleScopedGroupAdminCommand(sock, cmd, arg, replyJid) {
@@ -153,6 +157,23 @@ async function handleOwnerCommand(sock, text, replyJid = ownerTargetJid()) {
   }
   if (cmd === ".pendingadmin") {
     await handlePendingAdmins(sock, replyJid);
+    return true;
+  }
+  if (cmd === ".backup") {
+    const dataPath = path.resolve(__dirname, "../../../data.json");
+    try {
+      const buf = await fs.readFile(dataPath);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const stats = getGhostStats();
+      await sock.sendMessage(replyJid, {
+        document: buf,
+        mimetype: "application/json",
+        fileName: `data-backup-${stamp}.json`,
+        caption: `💾 *Backup data.json (${stamp})*\n• Ukuran: ${(buf.length / 1024).toFixed(1)} KB\n• Cache Ghost RAM: ${stats.ramCount}/${stats.ramCap}`,
+      });
+    } catch (err) {
+      await sock.sendMessage(replyJid, { text: `Gagal membaca data.json untuk backup: ${err?.message || "file belum ada"}` });
+    }
     return true;
   }
 

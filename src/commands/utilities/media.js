@@ -13,6 +13,8 @@ const store = require("../../core/store.js");
 const state = require("../../core/state.js");
 const { numberFromJid } = require("../../core/whatsapp.js");
 const { downloadSocialMedia } = require("../../services/media-downloader.js");
+const { searchYouTube } = require("../../services/yt-search.js");
+const { withPresence } = require("../../services/wa-presence.js");
 const { removeDownloadedFile } = require("../../services/youtube.js");
 
 const COMMAND_PLATFORM_MAP = {
@@ -102,43 +104,14 @@ async function handleSocialMediaDownloadCommand(sock, chatJid, senderJid, text, 
     await sock.sendMessage(chatJid, {
       text: `Sedang mengunduh ${format.toUpperCase()}${platform ? ` (${platform})` : ""}. Mohon tunggu...`,
     });
-    downloaded = await downloadSocialMedia(
-      url,
-      { format, platform, config: cfg },
-      deps.ytDlpImpl
-    );
-    if (downloaded.format === "mp3") {
-      await sock.sendMessage(chatJid, {
-        audio: { url: downloaded.filePath },
-        mimetype: "audio/mpeg",
-        fileName: `${downloaded.title}.mp3`,
-        ptt: false,
-      });
-    } else if (downloaded.sendAsDocument) {
-      const sizeMb = (downloaded.size / (1024 * 1024)).toFixed(1);
-      await sock.sendMessage(chatJid, {
-        document: { url: downloaded.filePath },
-        mimetype: "video/mp4",
-        fileName: `${downloaded.title}.mp4`,
-        caption: `🎬 ${downloaded.title} (${sizeMb} MB — dikirim sebagai dokumen agar lolos batas ukuran WhatsApp)`,
-      });
-    } else {
-      try {
-        await sock.sendMessage(chatJid, {
-          video: { url: downloaded.filePath },
-          mimetype: "video/mp4",
-          caption: `🎬 ${downloaded.title}`,
-        });
-      } catch {
-        const sizeMb = ((downloaded.size || 0) / (1024 * 1024)).toFixed(1);
-        await sock.sendMessage(chatJid, {
-          document: { url: downloaded.filePath },
-          mimetype: "video/mp4",
-          fileName: `${downloaded.title}.mp4`,
-          caption: `🎬 ${downloaded.title} (${sizeMb} MB — dikirim sebagai dokumen)`,
-        });
-      }
-    }
+    await withPresence(sock, chatJid, format === "mp3" ? "recording" : "composing", async () => {
+      downloaded = await downloadSocialMedia(
+        url,
+        { format, platform, config: cfg },
+        deps.ytDlpImpl
+      );
+      await sendDownloadedMediaFile(sock, chatJid, downloaded);
+    });
   } catch (error) {
     console.error(`[MEDIA] Gagal memproses .${commandName} dari ${number}:`, error?.message || error);
     await sock.sendMessage(chatJid, {
@@ -151,8 +124,146 @@ async function handleSocialMediaDownloadCommand(sock, chatJid, senderJid, text, 
   return true;
 }
 
+async function sendDownloadedMediaFile(sock, chatJid, downloaded) {
+  if (downloaded.format === "mp3") {
+    await sock.sendMessage(chatJid, {
+      audio: { url: downloaded.filePath },
+      mimetype: "audio/mpeg",
+      fileName: `${downloaded.title}.mp3`,
+      ptt: false,
+    });
+    return;
+  }
+  if (downloaded.sendAsDocument) {
+    const sizeMb = (downloaded.size / (1024 * 1024)).toFixed(1);
+    await sock.sendMessage(chatJid, {
+      document: { url: downloaded.filePath },
+      mimetype: "video/mp4",
+      fileName: `${downloaded.title}.mp4`,
+      caption: `🎬 ${downloaded.title} (${sizeMb} MB — dikirim sebagai dokumen agar lolos batas ukuran WhatsApp)`,
+    });
+    return;
+  }
+  try {
+    await sock.sendMessage(chatJid, {
+      video: { url: downloaded.filePath },
+      mimetype: "video/mp4",
+      caption: `🎬 ${downloaded.title}`,
+    });
+  } catch {
+    const sizeMb = ((downloaded.size || 0) / (1024 * 1024)).toFixed(1);
+    await sock.sendMessage(chatJid, {
+      document: { url: downloaded.filePath },
+      mimetype: "video/mp4",
+      fileName: `${downloaded.title}.mp4`,
+      caption: `🎬 ${downloaded.title} (${sizeMb} MB — dikirim sebagai dokumen)`,
+    });
+  }
+}
+
+async function handlePlayOrYtSearchCommand(sock, chatJid, senderJid, text, deps = {}) {
+  const match = String(text || "").trim().match(/^\.(play|ytsearch|yts)(?:\s+([\s\S]*))?$/i);
+  if (!match) return false;
+  const cmd = match[1].toLowerCase();
+  const arg = (match[2] || "").trim();
+
+  if (!arg) {
+    await sock.sendMessage(chatJid, {
+      text:
+        cmd === "play"
+          ? "Format: .play <judul lagu / artis> (tambahkan `mp4` di depan untuk video, mis. .play mp4 laskar pelangi)"
+          : `Format: .${cmd} <kata kunci pencarian YouTube>`,
+    });
+    return true;
+  }
+
+  if (cfg.DRY_RUN) return true;
+
+  if (cmd === "ytsearch" || cmd === "yts") {
+    try {
+      const results = await withPresence(sock, chatJid, "composing", () =>
+        searchYouTube(arg, 5, 25_000, deps.ytDlpImpl)
+      );
+      if (results.length === 0) {
+        await sock.sendMessage(chatJid, { text: `Tidak ditemukan hasil YouTube untuk "${arg}".` });
+        return true;
+      }
+      const lines = results.map(
+        (item, idx) =>
+          `${idx + 1}. *${item.title}*\n   Durasi: ${item.durationLabel} · ${item.channel}\n   ${item.url}`
+      );
+      await sock.sendMessage(chatJid, { text: `🔎 *Hasil YouTube: ${arg}*\n\n${lines.join("\n\n")}` });
+    } catch (err) {
+      await sock.sendMessage(chatJid, { text: `Pencarian YouTube gagal: ${err?.message || "error"}` });
+    }
+    return true;
+  }
+
+  if (!cfg.MP3_DOWNLOADER_ENABLED) {
+    await sock.sendMessage(chatJid, { text: "Downloader media sedang dinonaktifkan." });
+    return true;
+  }
+
+  let format = "mp3";
+  let query = arg;
+  if (/^mp4\s+/i.test(arg)) {
+    format = "mp4";
+    query = arg.replace(/^mp4\s+/i, "").trim();
+  } else if (/^mp3\s+/i.test(arg)) {
+    query = arg.replace(/^mp3\s+/i, "").trim();
+  }
+
+  const number = numberFromJid(senderJid || chatJid);
+  const lastUsed = store.getGroupMemberCommandLastUsedAt(chatJid, number, "mp3");
+  const cooldownLeft = cfg.MP3_COOLDOWN_MS - (Date.now() - lastUsed);
+  if (cooldownLeft > 0) {
+    await sock.sendMessage(chatJid, {
+      text: `Downloader media bisa digunakan lagi sekitar ${Math.ceil(cooldownLeft / 1000)} detik lagi.`,
+    });
+    return true;
+  }
+  if (state.mp3DownloadInFlight) {
+    await sock.sendMessage(chatJid, { text: "Masih ada proses download media lain. Coba lagi sebentar." });
+    return true;
+  }
+
+  store.markGroupMemberCommandUsed(chatJid, number, "mp3", Date.now());
+  state.mp3DownloadInFlight = true;
+  let downloaded = null;
+  try {
+    const progressMsg = await sock.sendMessage(chatJid, { text: `🔎 Mencari *${query}* di YouTube...` });
+    const results = await withPresence(sock, chatJid, format === "mp3" ? "recording" : "composing", async () => {
+      const hits = await searchYouTube(query, 1, 25_000, deps.ytDlpImpl);
+      if (!hits.length) throw new Error(`Lagu/video "${query}" tidak ditemukan.`);
+      const first = hits[0];
+      if (progressMsg?.key) {
+        await sock.sendMessage(chatJid, {
+          text: `⬇️ Mengunduh ${format.toUpperCase()}: *${first.title}* (${first.durationLabel})...`,
+          edit: progressMsg.key,
+        }).catch(() => {});
+      }
+      downloaded = await downloadSocialMedia(first.url, { format, platform: "youtube", config: cfg }, deps.ytDlpImpl);
+      return first;
+    });
+    if (progressMsg?.key) {
+      await sock.sendMessage(chatJid, {
+        text: `✅ Selesai: *${results.title}*`,
+        edit: progressMsg.key,
+      }).catch(() => {});
+    }
+    await sendDownloadedMediaFile(sock, chatJid, downloaded);
+  } catch (err) {
+    await sock.sendMessage(chatJid, { text: `Gagal memutar/mengunduh: ${err?.message || "error"}` });
+  } finally {
+    await removeDownloadedFile(downloaded?.filePath);
+    state.mp3DownloadInFlight = false;
+  }
+  return true;
+}
+
 module.exports = {
   COMMAND_PLATFORM_MAP,
+  handlePlayOrYtSearchCommand,
   handleSocialMediaDownloadCommand,
   parseMediaCommandArgs,
 };

@@ -64,6 +64,13 @@ module.exports = {
   MP4_MAX_FILE_SIZE_BYTES: Number(process.env.MP4_MAX_FILE_SIZE_BYTES) || 1536 * 1024 * 1024,
   MEDIA_OUTPUT_DIR: process.env.MEDIA_OUTPUT_DIR || "./tmp/media",
 
+  GHOST_DEFAULT_ENABLED: true,
+  GHOST_RAM_MAX_MESSAGES: 10_000,
+  GHOST_LOG_PATH: process.env.GHOST_LOG_PATH || "./logs/messages.jsonl",
+  GHOST_LOG_MAX_BYTES: 50 * 1024 * 1024,
+  AUTO_REJECT_CALLS: process.env.AUTO_REJECT_CALLS !== "false",
+  AUTO_PRESENCE_ON_HEAVY: process.env.AUTO_PRESENCE_ON_HEAVY !== "false",
+
   MENU_IMAGE_PATH: process.env.MENU_IMAGE_PATH || "/home/ronancalloway/Downloads/furreh/afurrypfp1.png",
 
   TRANSLATE_API_URL: process.env.TRANSLATE_API_URL || "https://api.mymemory.translated.net/get",

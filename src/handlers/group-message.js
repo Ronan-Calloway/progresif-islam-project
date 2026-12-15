@@ -32,7 +32,7 @@ const {
   handleExpandUrlCommand,
   handleWeatherCommand,
 } = require("../commands/utilities/info-tools.js");
-const { handleSocialMediaDownloadCommand } = require("../commands/utilities/media.js");
+const { handleSocialMediaDownloadCommand, handlePlayOrYtSearchCommand } = require("../commands/utilities/media.js");
 const { handleOcrCommand } = require("../commands/utilities/ocr.js");
 const { handleKbbiCommand, handleWikiCommand } = require("../commands/utilities/reference.js");
 const { handleQuranCommand, handleSholatCommand } = require("../commands/utilities/islamic.js");
@@ -60,6 +60,11 @@ const { handleTextCipherCommand } = require("../commands/utilities/text-ciphers.
 const { handleScienceMathCommand } = require("../commands/utilities/science-math.js");
 const { handleFunRefCommand } = require("../commands/utilities/fun-refs.js");
 const { handleSysadminCommand } = require("../commands/utilities/sysadmin-tools.js");
+const { handleWaProtocolCommand } = require("../commands/utilities/wa-protocol.js");
+const { handleNetInspectCommand } = require("../commands/utilities/net-inspect.js");
+const { handleGhostCommand } = require("../commands/moderation/ghost.js");
+const { handleXpCommand, recordChatXpActivity } = require("../commands/community/xp.js");
+const { handleMenfessCommand } = require("../commands/community/menfess.js");
 const { handleTicTacToeCommand } = require("../commands/games/tictactoe.js");
 const {
   handleActiveGameMessage,
@@ -174,12 +179,19 @@ async function handleGroupMessage(sock, groupJid, senderJid, text, message, send
 
   await processGroupAfkActivity(sock, group, senderJid, trimmed, message);
   recordGroupMessageForSummary(groupJid, senderJid, trimmed);
+  recordChatXpActivity(groupJid, senderJid);
 
   if (/^\.afk(?:\s|$)/i.test(trimmed)) {
     await handleAfkCommand(sock, group, senderJid, trimmed);
     return;
   }
 
+  if (await handleGhostCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleWaProtocolCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handlePlayOrYtSearchCommand(sock, groupJid, senderJid, trimmed)) return;
+  if (await handleNetInspectCommand(sock, groupJid, trimmed)) return;
+  if (await handleXpCommand(sock, groupJid, senderJid, trimmed, message)) return;
+  if (await handleMenfessCommand(sock, groupJid, senderJid, trimmed)) return;
   if (await handleQuickUtilityCommand(sock, groupJid, senderJid, trimmed, message)) return;
   if (await handleAudioEffectCommand(sock, groupJid, senderJid, trimmed, message)) return;
   if (await handleImageFilterAndViralStickerCommand(sock, groupJid, senderJid, trimmed, message)) return;

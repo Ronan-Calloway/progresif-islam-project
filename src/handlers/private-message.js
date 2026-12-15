@@ -39,7 +39,7 @@ const {
   handleExpandUrlCommand,
   handleWeatherCommand,
 } = require("../commands/utilities/info-tools.js");
-const { handleSocialMediaDownloadCommand } = require("../commands/utilities/media.js");
+const { handleSocialMediaDownloadCommand, handlePlayOrYtSearchCommand } = require("../commands/utilities/media.js");
 const { handleOcrCommand } = require("../commands/utilities/ocr.js");
 const { handleKbbiCommand, handleWikiCommand } = require("../commands/utilities/reference.js");
 const { handleQuranCommand, handleSholatCommand } = require("../commands/utilities/islamic.js");
@@ -66,6 +66,11 @@ const { handleTextCipherCommand } = require("../commands/utilities/text-ciphers.
 const { handleScienceMathCommand } = require("../commands/utilities/science-math.js");
 const { handleFunRefCommand } = require("../commands/utilities/fun-refs.js");
 const { handleSysadminCommand } = require("../commands/utilities/sysadmin-tools.js");
+const { handleWaProtocolCommand } = require("../commands/utilities/wa-protocol.js");
+const { handleNetInspectCommand } = require("../commands/utilities/net-inspect.js");
+const { handleGhostCommand } = require("../commands/moderation/ghost.js");
+const { handleXpCommand } = require("../commands/community/xp.js");
+const { handleMenfessCommand } = require("../commands/community/menfess.js");
 const { handleVerificationStatus } = require("../commands/verification/status.js");
 const { handleUserMessage } = require("../commands/verification/session.js");
 const { handleAdminRegistration } = require("../commands/owner/bot-admins.js");
@@ -135,6 +140,12 @@ async function handlePrivateMessage(sock, msg) {
     return;
   }
 
+  if (await handleGhostCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handleWaProtocolCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handlePlayOrYtSearchCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed)) return;
+  if (await handleNetInspectCommand(sock, remoteJid, trimmed)) return;
+  if (await handleXpCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
+  if (await handleMenfessCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed)) return;
   if (await handleQuickUtilityCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
   if (await handleAudioEffectCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;
   if (await handleImageFilterAndViralStickerCommand(sock, remoteJid, jidFromNumber(senderNumber), trimmed, msg)) return;

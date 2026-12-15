@@ -3,4 +3,5 @@ auth_session/
 data.json
 .env
 tmp/
+logs/
 .vscode/
