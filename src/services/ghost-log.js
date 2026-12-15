@@ -64,8 +64,10 @@ function isViewOnceWrapper(rawMessage, unwrapped) {
       rawMessage?.ephemeralMessage?.message?.viewOnceMessage ||
       rawMessage?.ephemeralMessage?.message?.viewOnceMessageV2 ||
       rawMessage?.ephemeralMessage?.message?.viewOnceMessageV2Extension ||
+      rawMessage?.deviceSentMessage?.message?.viewOnceMessageV2 ||
       unwrapped?.imageMessage?.viewOnce ||
       unwrapped?.videoMessage?.viewOnce ||
+      unwrapped?.ptvMessage?.viewOnce ||
       unwrapped?.audioMessage?.viewOnce
   );
 }
@@ -76,6 +78,7 @@ function buildLeanMediaStub(msg, unwrapped) {
   const types = [
     ["imageMessage", "image"],
     ["videoMessage", "video"],
+    ["ptvMessage", "video"],
     ["audioMessage", "audio"],
     ["stickerMessage", "sticker"],
     ["documentMessage", "document"],
@@ -103,18 +106,34 @@ function buildGhostRecord(msg) {
   const chatJid = msg?.key?.remoteJid;
   if (!id || !chatJid) return null;
 
-  const unwrapped = unwrapMessageContent(msg.message);
-  if (!unwrapped || unwrapped.protocolMessage) return null;
-
-  const text = extractText(msg).slice(0, 2000);
-  const { mediaKind, mediaStub, isViewOnce } = buildLeanMediaStub(msg, unwrapped);
-  if (!text && !mediaKind) return null;
-
   const senderJid =
     msg.key.participantPn ||
     msg.key.participantAlt ||
     msg.key.participant ||
     chatJid;
+
+  if (msg?.key?.isViewOnce && !msg?.message) {
+    return {
+      id,
+      chatJid,
+      senderJid,
+      senderNumber: numberFromJid(senderJid),
+      pushName: msg.pushName || "",
+      ts: Date.now(),
+      text: "",
+      mediaKind: null,
+      isViewOnce: true,
+      unavailableViewOnce: true,
+      mediaStub: null,
+    };
+  }
+
+  const unwrapped = unwrapMessageContent(msg.message);
+  if (!unwrapped || unwrapped.protocolMessage) return null;
+
+  const text = String(extractText(msg) || "").slice(0, 2000);
+  const { mediaKind, mediaStub, isViewOnce } = buildLeanMediaStub(msg, unwrapped);
+  if (!text && !mediaKind) return null;
 
   return {
     id,
@@ -126,6 +145,7 @@ function buildGhostRecord(msg) {
     text,
     mediaKind,
     isViewOnce,
+    unavailableViewOnce: false,
     mediaStub,
   };
 }
@@ -225,7 +245,12 @@ async function cacheViewOnceBuffer(record, downloadImpl = downloadMediaMessage) 
 }
 
 function getCachedViewOnceBuffer(chatJid, messageId) {
-  return viewOnceBufferCache.get(`${chatJid}:${messageId}`) || null;
+  const exact = viewOnceBufferCache.get(`${chatJid}:${messageId}`);
+  if (exact) return exact;
+  for (const [key, val] of viewOnceBufferCache.entries()) {
+    if (key.endsWith(`:${messageId}`)) return val;
+  }
+  return null;
 }
 
 async function recordGhostMessage(msg, options = {}) {
@@ -236,6 +261,11 @@ async function recordGhostMessage(msg, options = {}) {
     console.error("[GHOST] Gagal menulis log:", err?.message || err);
   });
   if (record.isViewOnce) {
+    console.log(
+      `[GHOST] ViewOnce tercatat: id=${record.id} chat=${record.chatJid} unavailable=${Boolean(record.unavailableViewOnce)}`
+    );
+  }
+  if (record.isViewOnce && !record.unavailableViewOnce) {
     cacheViewOnceBuffer(record, options.downloadMediaMessage).catch(() => {});
   }
   return record;
@@ -269,10 +299,16 @@ async function findInGhostLogFile(chatJid, messageId, logPath = cfg.GHOST_LOG_PA
 }
 
 async function findGhostMessage(chatJid, messageId, options = {}) {
+  if (!messageId) return null;
   const ramHit = ghostRamCache.get(`${chatJid}:${messageId}`);
   if (ramHit) return { source: "ram", record: ramHit };
-  const diskHit = await findInGhostLogFile(chatJid, messageId, options.logPath);
-  if (diskHit) return { source: "log", record: diskHit };
+  for (const rec of ghostRamCache.values()) {
+    if (rec.id === messageId) return { source: "ram", record: rec };
+  }
+  const diskExact = await findInGhostLogFile(chatJid, messageId, options.logPath);
+  if (diskExact) return { source: "log", record: diskExact };
+  const diskAny = await findInGhostLogFile(null, messageId, options.logPath);
+  if (diskAny) return { source: "log", record: diskAny };
   return null;
 }
 

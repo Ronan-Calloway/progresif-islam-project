@@ -55,8 +55,9 @@ function buildCandidateFromMediaMessage(wrapper, msgContent, isExplicitViewOnce 
   if (msgContent.imageMessage && (isExplicitViewOnce || msgContent.imageMessage.viewOnce)) {
     return { kind: "image", media: msgContent.imageMessage, message: { ...wrapper, message: { imageMessage: msgContent.imageMessage } } };
   }
-  if (msgContent.videoMessage && (isExplicitViewOnce || msgContent.videoMessage.viewOnce)) {
-    return { kind: "video", media: msgContent.videoMessage, message: { ...wrapper, message: { videoMessage: msgContent.videoMessage } } };
+  const videoMedia = msgContent.videoMessage || msgContent.ptvMessage;
+  if (videoMedia && (isExplicitViewOnce || videoMedia.viewOnce || msgContent.ptvMessage)) {
+    return { kind: "video", media: videoMedia, message: { ...wrapper, message: { videoMessage: videoMedia } } };
   }
   if (msgContent.audioMessage && (isExplicitViewOnce || msgContent.audioMessage.viewOnce)) {
     return { kind: "audio", media: msgContent.audioMessage, message: { ...wrapper, message: { audioMessage: msgContent.audioMessage } } };
@@ -161,13 +162,19 @@ async function handleWaProtocolCommand(sock, chatJid, senderJid, text, message, 
     }
 
     // 2. Jika quotedMessage dikosongkan WhatsApp (tanpa url/directPath), fallback ke record asli di RAM/log .ghost
+    let unavailableByServer = false;
     if ((!candidate || !candidate.hasDownloadLocation) && stanzaId) {
       const ghostHit = await findGhostMessage(chatJid, stanzaId, { logPath: deps.logPath });
+      if (ghostHit?.record?.unavailableViewOnce) {
+        unavailableByServer = true;
+      }
       const stub = ghostHit?.record?.mediaStub ? rehydrateMediaStub(ghostHit.record.mediaStub) : null;
       const unwrappedStub = stub?.message;
       const recovered = buildCandidateFromMediaMessage(stub || message, unwrappedStub, true);
       if (recovered && (recovered.media?.url || recovered.media?.directPath)) {
         candidate = { ...recovered, stanzaId, hasDownloadLocation: true };
+      } else {
+        console.warn(`[RVO] Gagal recovery: chat=${chatJid} stanzaId=${stanzaId} ghostHit=${Boolean(ghostHit)} unavailable=${unavailableByServer}`);
       }
     }
 
@@ -177,9 +184,9 @@ async function handleWaProtocolCommand(sock, chatJid, senderJid, text, message, 
     }
     if (!candidate.hasDownloadLocation) {
       await sock.sendMessage(chatJid, {
-        text:
-          "Gagal membuka ViewOnce: WhatsApp menghapus tautan & kunci media saat pesan ini di-reply, " +
-          "dan pesan aslinya belum tercatat di cache/log bot (misalnya dikirim sebelum bot aktif/ter-restart).",
+        text: unavailableByServer
+          ? "Gagal membuka ViewOnce: Server WhatsApp menahan payload & kunci enkripsi pesan ini (`view_once` dari perangkat tertaut sendiri tidak dikirimkan ke perangkat tertaut lain, dan reply-nya juga dikosongkan WhatsApp)."
+          : "Gagal membuka ViewOnce: WhatsApp menghapus tautan & kunci media saat pesan ini di-reply, dan pesan aslinya belum tercatat di cache/log bot (misalnya dikirim sebelum bot aktif/ter-restart).",
       });
       return true;
     }

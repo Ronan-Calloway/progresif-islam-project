@@ -124,14 +124,21 @@ async function startBot() {
 
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     for (const msg of messages || []) {
-      if (!msg?.message) continue;
+      if (!msg?.message && !msg?.key?.isViewOnce) continue;
 
       const remoteJid = msg.key.remoteJid;
       if (!remoteJid) continue;
       if (wasBotGeneratedMessage(msg)) continue;
-      if (shouldIgnorePrivateMessage(sock, remoteJid, msg.key.fromMe)) continue;
 
-      await recordGhostMessage(msg);
+      // Selalu rekam pesan masuk ke .ghost (termasuk pesan ViewOnce atau append/retry)
+      try {
+        await recordGhostMessage(msg);
+      } catch (err) {
+        console.error("[GHOST] Gagal merekam pesan:", err?.message || err);
+      }
+
+      if (!msg.message) continue;
+      if (shouldIgnorePrivateMessage(sock, remoteJid, msg.key.fromMe)) continue;
 
       if (remoteJid.endsWith("@g.us")) {
         if (type !== "notify") continue;
@@ -155,7 +162,14 @@ async function startBot() {
   });
 
   sock.ev.on("group-participants.update", (update) => handleGroupParticipantsUpdate(sock, update));
-  sock.ev.on("messages.update", (updates) => handleMessagesUpdateForGhost(sock, updates));
+  sock.ev.on("messages.update", async (updates) => {
+    for (const item of updates || []) {
+      if (item?.update?.message && item?.key?.id && item?.key?.remoteJid) {
+        await recordGhostMessage({ key: item.key, message: item.update.message });
+      }
+    }
+    await handleMessagesUpdateForGhost(sock, updates);
+  });
   sock.ev.on("call", (calls) => handleIncomingCalls(sock, calls));
 }
 

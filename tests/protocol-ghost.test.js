@@ -213,6 +213,68 @@ test("WA protocol tricks (.rvo, .toviewonce, .toptv, .fakequote, .editpesan) and
   );
   assert.match(sent.at(-1).content.text, /belum tercatat di cache\/log bot/);
 
+  // Rekam ViewOnce terbungkus deviceSentMessage + ptvMessage dan cari lintas JID (LID vs PN)
+  await recordGhostMessage(
+    {
+      key: { remoteJid: "166726@lid", id: "VO_PTV", fromMe: true },
+      message: {
+        deviceSentMessage: {
+          destinationJid: "g@g.us",
+          message: {
+            viewOnceMessageV2: {
+              message: { ptvMessage: { mimetype: "video/mp4", directPath: "/v/t62-ptv", mediaKey: Buffer.from("ptvkey") } },
+            },
+          },
+        },
+      },
+    },
+    { logPath: voLogPath, downloadMediaMessage: fakeDownload }
+  );
+  await handleWaProtocolCommand(
+    sock,
+    "g@g.us",
+    "6281@s.whatsapp.net",
+    ".rvo",
+    {
+      message: {
+        extendedTextMessage: {
+          text: ".rvo",
+          contextInfo: {
+            stanzaId: "VO_PTV",
+            quotedMessage: { viewOnceMessageV2: { message: { ptvMessage: {} } } },
+          },
+        },
+      },
+    },
+    { downloadMediaMessage: fakeDownload, logPath: voLogPath }
+  );
+  assert.deepEqual(sent.at(-1).content.video, Buffer.from("media-payload"));
+
+  // Server menahan view_once (unavailable stub) -> pesan diagnosis yang tepat
+  await recordGhostMessage(
+    { key: { remoteJid: "g@g.us", id: "VO_UNAVAIL", isViewOnce: true } },
+    { logPath: voLogPath }
+  );
+  await handleWaProtocolCommand(
+    sock,
+    "g@g.us",
+    "6281@s.whatsapp.net",
+    ".rvo",
+    {
+      message: {
+        extendedTextMessage: {
+          text: ".rvo",
+          contextInfo: {
+            stanzaId: "VO_UNAVAIL",
+            quotedMessage: { viewOnceMessageV2: { message: { imageMessage: {} } } },
+          },
+        },
+      },
+    },
+    { logPath: voLogPath }
+  );
+  assert.match(sent.at(-1).content.text, /Server WhatsApp menahan payload/);
+
   // .toviewonce
   await handleWaProtocolCommand(
     sock,

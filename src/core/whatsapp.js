@@ -80,12 +80,18 @@ async function privateSenderNumber(sock, remoteJid, remoteJidAlt) {
 
 function unwrapMessageContent(message) {
   let current = message;
-  while (current) {
+  for (let i = 0; i < 8 && current; i += 1) {
     const wrapped = current.ephemeralMessage?.message ||
       current.viewOnceMessage?.message ||
       current.viewOnceMessageV2?.message ||
       current.viewOnceMessageV2Extension?.message ||
-      current.documentWithCaptionMessage?.message;
+      current.documentWithCaptionMessage?.message ||
+      current.deviceSentMessage?.message ||
+      current.editedMessage?.message ||
+      current.associatedChildMessage?.message ||
+      current.groupStatusMessage?.message ||
+      current.groupStatusMessageV2?.message ||
+      current.botInvokeMessage?.message;
     if (!wrapped) break;
     current = wrapped;
   }
