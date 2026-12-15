@@ -24,6 +24,7 @@ const {
   getDeletedArchive,
   getGhostStats,
   recordDeletedArchive,
+  rehydrateMediaStub,
 } = require("../../services/ghost-log.js");
 
 const MAX_REPOST_MEDIA_BYTES = 20 * 1024 * 1024;
@@ -77,7 +78,7 @@ async function handleMessagesUpdateForGhost(sock, updates = [], deps = {}) {
 
     if (rec.mediaStub && rec.mediaKind) {
       try {
-        const buffer = await downloadMediaFromStub(rec.mediaStub, deps.downloadMediaMessage);
+        const buffer = await downloadMediaFromStub(rehydrateMediaStub(rec.mediaStub), deps.downloadMediaMessage);
         if (rec.mediaKind === "image") {
           await sock.sendMessage(chatJid, { image: buffer, caption: header, mentions });
           continue;

@@ -123,34 +123,35 @@ async function startBot() {
   });
 
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
-    const msg = messages[0];
-    if (!msg?.message) return;
+    for (const msg of messages || []) {
+      if (!msg?.message) continue;
 
-    const remoteJid = msg.key.remoteJid;
-    if (!remoteJid) return;
-    if (wasBotGeneratedMessage(msg)) return;
-    if (shouldIgnorePrivateMessage(sock, remoteJid, msg.key.fromMe)) return;
+      const remoteJid = msg.key.remoteJid;
+      if (!remoteJid) continue;
+      if (wasBotGeneratedMessage(msg)) continue;
+      if (shouldIgnorePrivateMessage(sock, remoteJid, msg.key.fromMe)) continue;
 
-    await recordGhostMessage(msg);
+      await recordGhostMessage(msg);
 
-    if (remoteJid.endsWith("@g.us")) {
-      if (type !== "notify") return;
-      const text = extractText(msg);
-      if (text) {
-        const senderJid = msg.key.participantPn || msg.key.participantAlt || msg.key.participant;
-        await handleGroupMessage(
-          sock,
-          remoteJid,
-          senderJid,
-          text.trim(),
-          msg,
-          isConfiguredOwnerJid(msg.key.participantPn, msg.key.participantAlt, msg.key.participant)
-        );
+      if (remoteJid.endsWith("@g.us")) {
+        if (type !== "notify") continue;
+        const text = extractText(msg);
+        if (text) {
+          const senderJid = msg.key.participantPn || msg.key.participantAlt || msg.key.participant;
+          await handleGroupMessage(
+            sock,
+            remoteJid,
+            senderJid,
+            text.trim(),
+            msg,
+            isConfiguredOwnerJid(msg.key.participantPn, msg.key.participantAlt, msg.key.participant)
+          );
+        }
+        continue;
       }
-      return;
-    }
 
-    await handlePrivateMessage(sock, msg);
+      await handlePrivateMessage(sock, msg);
+    }
   });
 
   sock.ev.on("group-participants.update", (update) => handleGroupParticipantsUpdate(sock, update));

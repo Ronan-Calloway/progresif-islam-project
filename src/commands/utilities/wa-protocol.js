@@ -16,6 +16,11 @@ const {
   parseModerationTarget,
   unwrapMessageContent,
 } = require("../../core/whatsapp.js");
+const {
+  findGhostMessage,
+  getCachedViewOnceBuffer,
+  rehydrateMediaStub,
+} = require("../../services/ghost-log.js");
 
 const WA_PROTOCOL_COMMANDS = new Set([
   "rvo",
@@ -28,13 +33,40 @@ const WA_PROTOCOL_COMMANDS = new Set([
 
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 
-function extractRawQuotedMessage(message) {
+function extractQuotedContextInfo(message) {
   const outer = unwrapMessageContent(message?.message);
-  return outer?.extendedTextMessage?.contextInfo?.quotedMessage || null;
+  if (!outer) return null;
+  return (
+    outer.extendedTextMessage?.contextInfo ||
+    outer.imageMessage?.contextInfo ||
+    outer.videoMessage?.contextInfo ||
+    outer.audioMessage?.contextInfo ||
+    outer.documentMessage?.contextInfo ||
+    null
+  );
+}
+
+function extractRawQuotedMessage(message) {
+  return extractQuotedContextInfo(message)?.quotedMessage || null;
+}
+
+function buildCandidateFromMediaMessage(wrapper, msgContent, isExplicitViewOnce = false) {
+  if (!msgContent) return null;
+  if (msgContent.imageMessage && (isExplicitViewOnce || msgContent.imageMessage.viewOnce)) {
+    return { kind: "image", media: msgContent.imageMessage, message: { ...wrapper, message: { imageMessage: msgContent.imageMessage } } };
+  }
+  if (msgContent.videoMessage && (isExplicitViewOnce || msgContent.videoMessage.viewOnce)) {
+    return { kind: "video", media: msgContent.videoMessage, message: { ...wrapper, message: { videoMessage: msgContent.videoMessage } } };
+  }
+  if (msgContent.audioMessage && (isExplicitViewOnce || msgContent.audioMessage.viewOnce)) {
+    return { kind: "audio", media: msgContent.audioMessage, message: { ...wrapper, message: { audioMessage: msgContent.audioMessage } } };
+  }
+  return null;
 }
 
 function getViewOnceCandidate(message) {
-  const rawQuoted = extractRawQuotedMessage(message);
+  const ctx = extractQuotedContextInfo(message);
+  const rawQuoted = ctx?.quotedMessage;
   if (!rawQuoted) return null;
 
   const wrapper =
@@ -45,17 +77,13 @@ function getViewOnceCandidate(message) {
   const unwrapped = wrapper || unwrapMessageContent(rawQuoted);
   if (!unwrapped) return null;
 
-  const isExplicitViewOnce = Boolean(wrapper);
-  if (unwrapped.imageMessage && (isExplicitViewOnce || unwrapped.imageMessage.viewOnce)) {
-    return { kind: "image", media: unwrapped.imageMessage, message: { ...message, message: { imageMessage: unwrapped.imageMessage } } };
-  }
-  if (unwrapped.videoMessage && (isExplicitViewOnce || unwrapped.videoMessage.viewOnce)) {
-    return { kind: "video", media: unwrapped.videoMessage, message: { ...message, message: { videoMessage: unwrapped.videoMessage } } };
-  }
-  if (unwrapped.audioMessage && (isExplicitViewOnce || unwrapped.audioMessage.viewOnce)) {
-    return { kind: "audio", media: unwrapped.audioMessage, message: { ...message, message: { audioMessage: unwrapped.audioMessage } } };
-  }
-  return null;
+  const candidate = buildCandidateFromMediaMessage(message, unwrapped, Boolean(wrapper));
+  if (!candidate) return null;
+  return {
+    ...candidate,
+    stanzaId: ctx?.stanzaId || null,
+    hasDownloadLocation: Boolean(candidate.media?.url || candidate.media?.directPath),
+  };
 }
 
 function getNormalMediaCandidate(message, allowedKinds = ["image", "video", "audio"]) {
@@ -108,9 +136,51 @@ async function handleWaProtocolCommand(sock, chatJid, senderJid, text, message, 
   if (!WA_PROTOCOL_COMMANDS.has(cmd)) return false;
 
   if (cmd === "rvo") {
-    const candidate = getViewOnceCandidate(message);
+    const ctx = extractQuotedContextInfo(message);
+    const stanzaId = ctx?.stanzaId || null;
+    let candidate = getViewOnceCandidate(message);
+
+    // 1. Cek apakah isi ViewOnce sudah ter-cache utuh saat pesan masuk lewat .ghost
+    const cachedVo = stanzaId ? getCachedViewOnceBuffer(chatJid, stanzaId) : null;
+    if (cachedVo?.buffer) {
+      if (cfg.DRY_RUN) return true;
+      const targetJid = /^dm$/i.test(arg) && senderJid ? senderJid : chatJid;
+      const caption = cachedVo.media?.caption ? `👁️ *ViewOnce Dibuka:*\n${cachedVo.media.caption}` : "👁️ *ViewOnce Dibuka*";
+      if (cachedVo.kind === "image") {
+        await sock.sendMessage(targetJid, { image: cachedVo.buffer, caption });
+      } else if (cachedVo.kind === "video") {
+        await sock.sendMessage(targetJid, { video: cachedVo.buffer, caption });
+      } else {
+        await sock.sendMessage(targetJid, {
+          audio: cachedVo.buffer,
+          mimetype: cachedVo.media?.mimetype || "audio/ogg; codecs=opus",
+          ptt: Boolean(cachedVo.media?.ptt),
+        });
+      }
+      return true;
+    }
+
+    // 2. Jika quotedMessage dikosongkan WhatsApp (tanpa url/directPath), fallback ke record asli di RAM/log .ghost
+    if ((!candidate || !candidate.hasDownloadLocation) && stanzaId) {
+      const ghostHit = await findGhostMessage(chatJid, stanzaId, { logPath: deps.logPath });
+      const stub = ghostHit?.record?.mediaStub ? rehydrateMediaStub(ghostHit.record.mediaStub) : null;
+      const unwrappedStub = stub?.message;
+      const recovered = buildCandidateFromMediaMessage(stub || message, unwrappedStub, true);
+      if (recovered && (recovered.media?.url || recovered.media?.directPath)) {
+        candidate = { ...recovered, stanzaId, hasDownloadLocation: true };
+      }
+    }
+
     if (!candidate) {
       await sock.sendMessage(chatJid, { text: "Balas pesan foto/video/VN sekali lihat (ViewOnce) dengan *.rvo*." });
+      return true;
+    }
+    if (!candidate.hasDownloadLocation) {
+      await sock.sendMessage(chatJid, {
+        text:
+          "Gagal membuka ViewOnce: WhatsApp menghapus tautan & kunci media saat pesan ini di-reply, " +
+          "dan pesan aslinya belum tercatat di cache/log bot (misalnya dikirim sebelum bot aktif/ter-restart).",
+      });
       return true;
     }
     if (cfg.DRY_RUN) return true;
@@ -130,7 +200,7 @@ async function handleWaProtocolCommand(sock, chatJid, senderJid, text, message, 
         });
       }
     } catch (err) {
-      await sock.sendMessage(chatJid, { text: `Gagal membuka ViewOnce: ${err?.message || "error"}` });
+      await sock.sendMessage(chatJid, { text: `Gagal membuka ViewOnce: ${err?.message || "media sudah kedaluwarsa"}` });
     }
     return true;
   }

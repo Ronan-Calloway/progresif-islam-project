@@ -12,16 +12,67 @@ const fs = require("fs");
 const fsp = require("fs/promises");
 const path = require("path");
 const readline = require("readline");
+const { downloadMediaMessage } = require("@whiskeysockets/baileys");
 const cfg = require("../../config.js");
 const { extractText, numberFromJid, unwrapMessageContent } = require("../core/whatsapp.js");
 
 const ghostRamCache = new Map();
+const viewOnceBufferCache = new Map(); // max 50 ViewOnce buffers (key: `${chatJid}:${id}`)
 const deletedArchive = new Map(); // chatJid -> recent deleted summaries
 let writesSinceSizeCheck = 0;
 let isRotating = false;
 
+function toBufferIfSerialized(val) {
+  if (!val || Buffer.isBuffer(val) || val instanceof Uint8Array) return val;
+  if (val?.type === "Buffer" && Array.isArray(val.data)) {
+    return Buffer.from(val.data);
+  }
+  if (typeof val === "object" && !Array.isArray(val)) {
+    const keys = Object.keys(val);
+    if (keys.length > 0 && keys.every((k) => /^\d+$/.test(k))) {
+      const arr = [];
+      for (let i = 0; i < keys.length; i += 1) arr.push(val[i]);
+      return Buffer.from(arr);
+    }
+  }
+  return val;
+}
+
+function rehydrateMediaStub(stub) {
+  if (!stub?.message) return stub;
+  const clonedMsg = {};
+  for (const [field, media] of Object.entries(stub.message)) {
+    if (!media || typeof media !== "object") {
+      clonedMsg[field] = media;
+      continue;
+    }
+    clonedMsg[field] = {
+      ...media,
+      ...(media.mediaKey ? { mediaKey: toBufferIfSerialized(media.mediaKey) } : {}),
+      ...(media.fileSha256 ? { fileSha256: toBufferIfSerialized(media.fileSha256) } : {}),
+      ...(media.fileEncSha256 ? { fileEncSha256: toBufferIfSerialized(media.fileEncSha256) } : {}),
+    };
+  }
+  return { ...stub, message: clonedMsg };
+}
+
+function isViewOnceWrapper(rawMessage, unwrapped) {
+  return Boolean(
+    rawMessage?.viewOnceMessage ||
+      rawMessage?.viewOnceMessageV2 ||
+      rawMessage?.viewOnceMessageV2Extension ||
+      rawMessage?.ephemeralMessage?.message?.viewOnceMessage ||
+      rawMessage?.ephemeralMessage?.message?.viewOnceMessageV2 ||
+      rawMessage?.ephemeralMessage?.message?.viewOnceMessageV2Extension ||
+      unwrapped?.imageMessage?.viewOnce ||
+      unwrapped?.videoMessage?.viewOnce ||
+      unwrapped?.audioMessage?.viewOnce
+  );
+}
+
 function buildLeanMediaStub(msg, unwrapped) {
-  if (!unwrapped) return { mediaKind: null, mediaStub: null };
+  if (!unwrapped) return { mediaKind: null, mediaStub: null, isViewOnce: false };
+  const isViewOnce = isViewOnceWrapper(msg?.message, unwrapped);
   const types = [
     ["imageMessage", "image"],
     ["videoMessage", "video"],
@@ -36,6 +87,7 @@ function buildLeanMediaStub(msg, unwrapped) {
       delete cloned.scansSidecar;
       return {
         mediaKind: kind,
+        isViewOnce,
         mediaStub: {
           key: msg.key,
           message: { [field]: cloned },
@@ -43,7 +95,7 @@ function buildLeanMediaStub(msg, unwrapped) {
       };
     }
   }
-  return { mediaKind: null, mediaStub: null };
+  return { mediaKind: null, mediaStub: null, isViewOnce: false };
 }
 
 function buildGhostRecord(msg) {
@@ -55,7 +107,7 @@ function buildGhostRecord(msg) {
   if (!unwrapped || unwrapped.protocolMessage) return null;
 
   const text = extractText(msg).slice(0, 2000);
-  const { mediaKind, mediaStub } = buildLeanMediaStub(msg, unwrapped);
+  const { mediaKind, mediaStub, isViewOnce } = buildLeanMediaStub(msg, unwrapped);
   if (!text && !mediaKind) return null;
 
   const senderJid =
@@ -73,6 +125,7 @@ function buildGhostRecord(msg) {
     ts: Date.now(),
     text,
     mediaKind,
+    isViewOnce,
     mediaStub,
   };
 }
@@ -136,6 +189,45 @@ async function appendGhostLogLine(record, options = {}) {
   }
 }
 
+async function cacheViewOnceBuffer(record, downloadImpl = downloadMediaMessage) {
+  if (!record?.isViewOnce || !record?.mediaStub) return;
+  const mediaField = Object.keys(record.mediaStub.message || {})[0];
+  const mediaObj = record.mediaStub.message?.[mediaField];
+  const declared = Number(mediaObj?.fileLength || 0);
+  if (declared > 8 * 1024 * 1024) return;
+  if (!mediaObj?.url && !mediaObj?.directPath) return;
+  try {
+    const stream = await downloadImpl(rehydrateMediaStub(record.mediaStub), "stream", {});
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of stream) {
+      size += chunk.length;
+      if (size > 8 * 1024 * 1024) {
+        stream.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    }
+    if (!size) return;
+    const key = `${record.chatJid}:${record.id}`;
+    viewOnceBufferCache.delete(key);
+    viewOnceBufferCache.set(key, {
+      kind: record.mediaKind,
+      media: mediaObj,
+      buffer: Buffer.concat(chunks, size),
+    });
+    while (viewOnceBufferCache.size > 50) {
+      viewOnceBufferCache.delete(viewOnceBufferCache.keys().next().value);
+    }
+  } catch {
+    // Abaikan jika gagal unduh awal; fallback metadata tetap ada.
+  }
+}
+
+function getCachedViewOnceBuffer(chatJid, messageId) {
+  return viewOnceBufferCache.get(`${chatJid}:${messageId}`) || null;
+}
+
 async function recordGhostMessage(msg, options = {}) {
   const record = buildGhostRecord(msg);
   if (!record) return null;
@@ -143,6 +235,9 @@ async function recordGhostMessage(msg, options = {}) {
   appendGhostLogLine(record, options).catch((err) => {
     console.error("[GHOST] Gagal menulis log:", err?.message || err);
   });
+  if (record.isViewOnce) {
+    cacheViewOnceBuffer(record, options.downloadMediaMessage).catch(() => {});
+  }
   return record;
 }
 
@@ -210,11 +305,14 @@ module.exports = {
   buildGhostRecord,
   findGhostMessage,
   findInGhostLogFile,
+  getCachedViewOnceBuffer,
   getDeletedArchive,
   getGhostStats,
   ghostRamCache,
   insertIntoRamCache,
   recordDeletedArchive,
   recordGhostMessage,
+  rehydrateMediaStub,
   trimLogFileIfOversized,
+  viewOnceBufferCache,
 };

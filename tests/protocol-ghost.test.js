@@ -15,6 +15,7 @@ const {
   insertIntoRamCache,
   recordGhostMessage,
   trimLogFileIfOversized,
+  viewOnceBufferCache,
 } = require("../src/services/ghost-log.js");
 const { handleGhostCommand, handleMessagesUpdateForGhost } = require("../src/commands/moderation/ghost.js");
 const { handleWaProtocolCommand } = require("../src/commands/utilities/wa-protocol.js");
@@ -107,6 +108,8 @@ test("WA protocol tricks (.rvo, .toviewonce, .toptv, .fakequote, .editpesan) and
     cfg.DRY_RUN = originalDryRun;
     cfg.AUTO_REJECT_CALLS = originalAutoReject;
     callNoticeCooldowns.clear();
+    ghostRamCache.clear();
+    viewOnceBufferCache.clear();
   });
 
   const sent = [];
@@ -122,7 +125,7 @@ test("WA protocol tricks (.rvo, .toviewonce, .toptv, .fakequote, .editpesan) and
 
   const fakeDownload = async () => Readable.from([Buffer.from("media-payload")]);
 
-  // .rvo pada quoted viewOnceMessageV2
+  // .rvo pada quoted viewOnceMessageV2 yang memiliki url/directPath
   await handleWaProtocolCommand(
     sock,
     "g@g.us",
@@ -135,7 +138,7 @@ test("WA protocol tricks (.rvo, .toviewonce, .toptv, .fakequote, .editpesan) and
           contextInfo: {
             quotedMessage: {
               viewOnceMessageV2: {
-                message: { imageMessage: { mimetype: "image/jpeg", caption: "rahasia" } },
+                message: { imageMessage: { mimetype: "image/jpeg", url: "https://mmg.whatsapp.net/x", caption: "rahasia" } },
               },
             },
           },
@@ -146,6 +149,69 @@ test("WA protocol tricks (.rvo, .toviewonce, .toptv, .fakequote, .editpesan) and
   );
   assert.deepEqual(sent.at(-1).content.image, Buffer.from("media-payload"));
   assert.match(sent.at(-1).content.caption, /ViewOnce Dibuka/);
+
+  // .rvo dm ketika quotedMessage kosong (tanpa url/directPath), fallback ke cache ViewOnce/Ghost & kirim ke DM pengirim
+  const voDir = await fs.mkdtemp(path.join(os.tmpdir(), "bot-rvo-"));
+  const voLogPath = path.join(voDir, "vo.jsonl");
+  t.after(async () => fs.rm(voDir, { recursive: true, force: true }));
+  await recordGhostMessage(
+    {
+      key: { remoteJid: "g@g.us", id: "VO_STRIPPED", participant: "6282@s.whatsapp.net" },
+      message: {
+        viewOnceMessageV2: {
+          message: { imageMessage: { mimetype: "image/jpeg", directPath: "/v/t62", mediaKey: Buffer.from("secretkey"), caption: "rahasia dm" } },
+        },
+      },
+    },
+    { logPath: voLogPath, downloadMediaMessage: fakeDownload }
+  );
+  await handleWaProtocolCommand(
+    sock,
+    "g@g.us",
+    "6281@s.whatsapp.net",
+    ".rvo dm",
+    {
+      message: {
+        extendedTextMessage: {
+          text: ".rvo dm",
+          contextInfo: {
+            stanzaId: "VO_STRIPPED",
+            quotedMessage: {
+              viewOnceMessageV2: {
+                message: { imageMessage: { mimetype: "image/jpeg" } },
+              },
+            },
+          },
+        },
+      },
+    },
+    { downloadMediaMessage: fakeDownload, logPath: voLogPath }
+  );
+  assert.equal(sent.at(-1).jid, "6281@s.whatsapp.net");
+  assert.deepEqual(sent.at(-1).content.image, Buffer.from("media-payload"));
+
+  // Jika stripped total tanpa jejak di cache/log, balas penjelasan yang ramah
+  await handleWaProtocolCommand(
+    sock,
+    "g@g.us",
+    "6281@s.whatsapp.net",
+    ".rvo dm",
+    {
+      message: {
+        extendedTextMessage: {
+          text: ".rvo dm",
+          contextInfo: {
+            stanzaId: "MISSING_VO",
+            quotedMessage: {
+              viewOnceMessageV2: { message: { imageMessage: { mimetype: "image/jpeg" } } },
+            },
+          },
+        },
+      },
+    },
+    { logPath: voLogPath }
+  );
+  assert.match(sent.at(-1).content.text, /belum tercatat di cache\/log bot/);
 
   // .toviewonce
   await handleWaProtocolCommand(
